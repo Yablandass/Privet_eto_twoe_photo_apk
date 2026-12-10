@@ -38,7 +38,7 @@ import java.util.Locale
 private val RU = Locale("ru")
 private const val WEEK_MS = 7 * 24 * 3600 * 1000L
 
-private fun hm(millis: Long): String = SimpleDateFormat("HH:mm", RU).format(Date(millis))
+internal fun hm(millis: Long): String = SimpleDateFormat("HH:mm", RU).format(Date(millis))
 
 private fun dayTitle(epochDay: Long): String {
     val today = LocalDate.now().toEpochDay()
@@ -62,6 +62,7 @@ fun TasksScreen(alarmMode: Boolean, app: AppViewModel, onBack: () -> Unit, onHom
     val from = remember { LocalDate.now().atStartOfDay(zone).toInstant().toEpochMilli() }
     val flow = remember { repo.observe(from, from + WEEK_MS, alarmMode) }
     val occs by flow.collectAsStateWithLifecycle(emptyList())
+    var late by remember { mutableStateOf<OccView?>(null) }   // для окна «выполнено в другое время»
 
     // Список с заголовками дней
     val rows = remember(occs) {
@@ -99,6 +100,7 @@ fun TasksScreen(alarmMode: Boolean, app: AppViewModel, onBack: () -> Unit, onHom
                 )
             }
         } else {
+            late?.let { LateDialog(it, repo, app) { late = null } }
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp, 4.dp, 12.dp, 96.dp)) {
                 items(rows) { r ->
                     if (r is String) {
@@ -111,6 +113,7 @@ fun TasksScreen(alarmMode: Boolean, app: AppViewModel, onBack: () -> Unit, onHom
                                 scope.launch { if (o.status == Status.DONE) repo.reopen(o.id) else repo.complete(o.id, false) }
                             },
                             onSkip = { scope.launch { repo.skip(o.id) } },
+                            onLate = { late = o },
                             onDelete = {
                                 scope.launch {
                                     val snap = repo.delete(o.taskId)
@@ -141,7 +144,7 @@ fun TasksScreen(alarmMode: Boolean, app: AppViewModel, onBack: () -> Unit, onHom
 }
 
 @Composable
-internal fun OccRow(o: OccView, onToggle: () -> Unit, onSkip: () -> Unit, onDelete: () -> Unit) {
+internal fun OccRow(o: OccView, onToggle: () -> Unit, onSkip: () -> Unit, onDelete: () -> Unit, onLate: (() -> Unit)? = null) {
     val c = LocalPanel.current
     val struck = o.status == Status.DONE || o.status == Status.MISSED
     val statusText = when (o.status) {
@@ -175,6 +178,9 @@ internal fun OccRow(o: OccView, onToggle: () -> Unit, onSkip: () -> Unit, onDele
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     if (o.status == Status.PENDING || o.status == Status.SNOOZED) {
                         DropdownMenuItem(text = { Text("Пропустить") }, onClick = { menu = false; onSkip() })
+                    }
+                    if (onLate != null && o.status != Status.DONE) {
+                        DropdownMenuItem(text = { Text("Выполнено в другое время…") }, onClick = { menu = false; onLate() })
                     }
                     DropdownMenuItem(text = { Text("Удалить задачу") }, onClick = { menu = false; onDelete() })
                 }

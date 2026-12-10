@@ -79,7 +79,8 @@ interface EventDao {
 @Entity(tableName = "preset")
 data class PresetEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val name: String
+    val name: String,
+    val sequential: Boolean = false   // false — у каждой задачи своё время; true — задачи идут одна за другой
 )
 
 /** Задача внутри пресета. */
@@ -168,6 +169,16 @@ interface TaskDao {
     @Query("SELECT COUNT(*) FROM occurrence WHERE taskId = :taskId AND dueMillis = :due")
     suspend fun countAt(taskId: Long, due: Long): Int
 
+    /** Задачи одной цепочки (одного применения пресета), в которую входит задача [taskId]. */
+    @Query("SELECT taskId FROM run_task WHERE runId IN (SELECT runId FROM run_task WHERE taskId = :taskId)")
+    suspend fun chainTaskIds(taskId: Long): List<Long>
+    @Query("SELECT * FROM occurrence WHERE taskId IN (:ids) AND status IN (0, 3)")
+    suspend fun pendingOf(ids: List<Long>): List<OccurrenceEntity>
+    @Query("UPDATE occurrence SET dueMillis = :due WHERE id = :id")
+    suspend fun setDue(id: Long, due: Long)
+    @Query("UPDATE task SET hour = :h, minute = :m, startEpochDay = :d WHERE id = :id")
+    suspend fun setTaskTime(id: Long, h: Int, m: Int, d: Long)
+
     @Query("UPDATE occurrence SET status = :status, doneAtMillis = :doneAt WHERE id = :id")
     suspend fun setStatus(id: Long, status: Int, doneAt: Long?)
 
@@ -254,6 +265,86 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
     }
 }
 
+/** Папка заметок. */
+@Entity(tableName = "note_folder")
+data class NoteFolderEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String
+)
+
+/** Заметка. folderId = 0 — без папки; colorIdx = -1 — без цвета. */
+@Entity(tableName = "note")
+data class NoteEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val body: String,
+    val folderId: Long = 0,
+    val pinned: Boolean = false,
+    val colorIdx: Int = -1,
+    val updatedAt: Long = 0
+)
+
+/** Фото или видео, прикреплённое к заметке. Файл лежит в закрытой папке приложения. */
+@Entity(tableName = "note_media")
+data class MediaEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val noteId: Long,
+    val path: String,
+    val video: Boolean,
+    val addedAt: Long = 0
+)
+
+@Dao
+interface NoteDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putMedia(m: MediaEntity): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putMediaList(m: List<MediaEntity>)
+    @Query("SELECT * FROM note_media WHERE noteId = :id ORDER BY id") suspend fun mediaOf(id: Long): List<MediaEntity>
+    @Query("SELECT * FROM note_media") suspend fun allMedia(): List<MediaEntity>
+    @Query("SELECT * FROM note_media ORDER BY id") fun observeMedia(): Flow<List<MediaEntity>>
+    @Query("DELETE FROM note_media WHERE id = :id") suspend fun deleteMedia(id: Long)
+    @Query("DELETE FROM note_media WHERE noteId = :id") suspend fun deleteMediaOf(id: Long)
+    @Query("DELETE FROM note_media WHERE noteId NOT IN (SELECT id FROM note)") suspend fun deleteOrphanMedia()
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(n: NoteEntity): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putFolder(f: NoteFolderEntity): Long
+    @Query("DELETE FROM note WHERE id = :id") suspend fun delete(id: Long)
+    @Query("DELETE FROM note_folder WHERE id = :id") suspend fun deleteFolder(id: Long)
+    @Query("SELECT * FROM note WHERE id = :id") suspend fun note(id: Long): NoteEntity?
+    @Query("SELECT * FROM note_folder WHERE id = :id") suspend fun folder(id: Long): NoteFolderEntity?
+    @Query("SELECT id FROM note WHERE folderId = :f") suspend fun idsIn(f: Long): List<Long>
+    @Query("UPDATE note SET folderId = 0 WHERE folderId = :f") suspend fun clearFolder(f: Long)
+    @Query("UPDATE note SET folderId = :f WHERE id IN (:ids)") suspend fun moveTo(ids: List<Long>, f: Long)
+    @Query("SELECT * FROM note ORDER BY pinned DESC, updatedAt DESC") fun observeNotes(): Flow<List<NoteEntity>>
+    @Query("SELECT * FROM note_folder ORDER BY name") fun observeFolders(): Flow<List<NoteFolderEntity>>
+}
+
+/** 6→7: фото и видео в заметках. */
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `note_media` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `noteId` INTEGER NOT NULL, " +
+                "`path` TEXT NOT NULL, `video` INTEGER NOT NULL, `addedAt` INTEGER NOT NULL)"
+        )
+    }
+}
+
+/** 5→6: заметки и папки заметок. */
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `note_folder` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL)"
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `note` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`title` TEXT NOT NULL, `body` TEXT NOT NULL, `folderId` INTEGER NOT NULL, " +
+                "`pinned` INTEGER NOT NULL, `colorIdx` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL)"
+        )
+    }
+}
+
 /** 4→5: режим «подряд» у пресета, вложенные пресеты и длительность у задач пресета. */
 val MIGRATION_4_5 = object : Migration(4, 5) {
     override fun migrate(db: SupportSQLiteDatabase) {
@@ -266,14 +357,16 @@ val MIGRATION_4_5 = object : Migration(4, 5) {
 @Database(
     entities = [
         TaskEntity::class, OccurrenceEntity::class, EventEntity::class,
-        PresetEntity::class, PresetItemEntity::class, PresetRunEntity::class, RunTaskEntity::class
+        PresetEntity::class, PresetItemEntity::class, PresetRunEntity::class, RunTaskEntity::class,
+        NoteEntity::class, NoteFolderEntity::class, MediaEntity::class
     ],
-    version = 5, exportSchema = false
+    version = 7, exportSchema = false
 )
 abstract class AppDb : RoomDatabase() {
     abstract fun tasks(): TaskDao
     abstract fun events(): EventDao
     abstract fun presets(): PresetDao
+    abstract fun notes(): NoteDao
 
     companion object {
         @Volatile private var inst: AppDb? = null
@@ -281,7 +374,7 @@ abstract class AppDb : RoomDatabase() {
             inst ?: Room.databaseBuilder(c.applicationContext, AppDb::class.java, "planner.db")
                 // Версия 1 была пустой заготовкой без данных, поэтому её можно пересоздать.
                 // С версии 2 любые изменения таблиц будут идти через миграции без потери задач.
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .fallbackToDestructiveMigrationFrom(1)
                 .build().also { inst = it }
         }

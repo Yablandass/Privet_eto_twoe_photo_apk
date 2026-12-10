@@ -6,6 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import app.planner.data.NoteRepo
 import app.planner.data.TaskRepo
 import app.planner.notify.Notifier
 import app.planner.ui.PlannerApp
@@ -18,7 +19,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         // Каналы уведомлений и проверка, что все сигналы на месте
         Notifier.ensureChannels(this)
-        lifecycleScope.launch(Dispatchers.IO) { TaskRepo(applicationContext).refreshAll(afterBoot = false) }
+        lifecycleScope.launch(Dispatchers.IO) {
+            TaskRepo(applicationContext).refreshAll(afterBoot = false)
+            NoteRepo(applicationContext).cleanup()
+        }
         setContent {
             val vm: AppViewModel = viewModel()
             PlannerApp(vm)

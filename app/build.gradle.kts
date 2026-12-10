@@ -13,8 +13,8 @@ android {
         applicationId = "app.planner"
         minSdk = 26
         targetSdk = 34
-        versionCode = 9
-        versionName = "0.7.0"
+        versionCode = 15
+        versionName = "0.12.1"
         // Оставляем только русский: меньше вес
         resourceConfigurations += listOf("ru")
     }

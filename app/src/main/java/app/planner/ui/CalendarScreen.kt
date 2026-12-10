@@ -285,8 +285,11 @@ private fun PresetPickerDialog(
 @Composable
 private fun TaskRowFor(o: OccView, repo: TaskRepo, app: AppViewModel) {
     val scope = rememberCoroutineScope()
+    var late by remember { mutableStateOf(false) }
+    if (late) LateDialog(o, repo, app) { late = false }
     OccRow(
         o,
+        onLate = { late = true },
         onToggle = { scope.launch { if (o.status == Status.DONE) repo.reopen(o.id) else repo.complete(o.id, false) } },
         onSkip = { scope.launch { repo.skip(o.id) } },
         onDelete = {

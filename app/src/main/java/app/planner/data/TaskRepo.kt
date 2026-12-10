@@ -10,6 +10,9 @@ import java.time.ZoneId
 /** Копия удалённой задачи — чтобы можно было вернуть кнопкой Undo. */
 class TaskSnapshot(val task: TaskEntity, val occurrences: List<OccurrenceEntity>)
 
+/** Старое время задачи цепочки — чтобы вернуть сдвиг кнопкой Undo. */
+class ShiftItem(val occId: Long, val taskId: Long, val oldDue: Long, val oldHour: Int, val oldMinute: Int, val oldDay: Long)
+
 /**
  * Вся работа с задачами и их сигналами в одном месте:
  * изменили задачу → старые сигналы отменяются, новые ставятся.
@@ -84,6 +87,64 @@ class TaskRepo(private val c: Context) {
             Notifier.showDone(c, v, null)
         } else {
             Notifier.cancel(c, occId)
+        }
+    }
+
+    // ---------- Выполнено в другое время и сдвиг цепочки ----------
+
+    /** Отметить выполненной с настоящим временем [atMillis]. Возвращает прежнее состояние для Undo. */
+    suspend fun completeAt(occId: Long, atMillis: Long): OccurrenceEntity? {
+        val old = dao.occurrence(occId) ?: return null
+        dao.setStatus(occId, Status.DONE, atMillis)
+        cancelSignals(occId)
+        Notifier.cancel(c, occId)
+        return old
+    }
+
+    /** Вернуть срабатывание в прежнее состояние (после Undo). */
+    suspend fun restoreState(old: OccurrenceEntity) {
+        dao.setStatus(old.id, old.status, old.doneAtMillis)
+        if (old.status == Status.PENDING || old.status == Status.SNOOZED) reschedule(old.id, old.dueMillis)
+    }
+
+    /** Ещё не выполненные задачи той же цепочки (пресета), которые стоят позже [occId]. */
+    suspend fun chainAfter(occId: Long): List<OccurrenceEntity> {
+        val o = dao.occurrence(occId) ?: return emptyList()
+        val ids = dao.chainTaskIds(o.taskId)
+        if (ids.size < 2) return emptyList()
+        return dao.pendingOf(ids).filter { it.taskId != o.taskId && it.dueMillis > o.dueMillis }
+    }
+
+    /** Сдвинуть эти задачи на [deltaMs] миллисекунд вперёд. Возвращает старые значения для Undo. */
+    suspend fun shiftChain(occId: Long, deltaMs: Long): List<ShiftItem> {
+        val out = ArrayList<ShiftItem>()
+        for (x in chainAfter(occId)) {
+            val t = dao.task(x.taskId) ?: continue
+            out.add(ShiftItem(x.id, t.id, x.dueMillis, t.hour, t.minute, t.startEpochDay))
+            val ldt = java.time.Instant.ofEpochMilli(x.dueMillis + deltaMs).atZone(zone).toLocalDateTime()
+            // Время меняем и у самой задачи, иначе при обновлении она создала бы второе срабатывание в старое время
+            dao.setTaskTime(t.id, ldt.hour, ldt.minute, ldt.toLocalDate().toEpochDay())
+            dao.setDue(x.id, x.dueMillis + deltaMs)
+            reschedule(x.id, x.dueMillis + deltaMs)
+        }
+        return out
+    }
+
+    suspend fun undoShift(items: List<ShiftItem>) {
+        for (i in items) {
+            dao.setTaskTime(i.taskId, i.oldHour, i.oldMinute, i.oldDay)
+            dao.setDue(i.occId, i.oldDue)
+            reschedule(i.occId, i.oldDue)
+        }
+    }
+
+    /** Заново поставить сигнал на время [due] (старые сигналы снимаются). */
+    private suspend fun reschedule(occId: Long, due: Long) {
+        cancelSignals(occId)
+        Notifier.cancel(c, occId)
+        val v = dao.view(occId) ?: return
+        if ((v.notify || v.alarm) && due > System.currentTimeMillis()) {
+            Scheduler.setAt(c, occId, due, Receivers.ACT_FIRE, v.alarm)
         }
     }
 
