@@ -93,6 +93,13 @@ interface TaskDao {
         "((:alarmOnly = 1 AND t.alarm = 1 AND t.timerSec > 0) OR (:alarmOnly = 0 AND t.alarm = 0)) ORDER BY o.dueMillis")
     fun observe(from: Long, to: Long, alarmOnly: Int): Flow<List<OccView>>
 
+    /** Все срабатывания за период (для календаря): и задачи, и будильники. */
+    @Query(VIEW_SELECT + "WHERE o.dueMillis >= :from AND o.dueMillis < :to ORDER BY o.dueMillis")
+    fun observeRange(from: Long, to: Long): Flow<List<OccView>>
+
+    @Query("SELECT * FROM task")
+    fun observeTasks(): Flow<List<TaskEntity>>
+
     @Query(VIEW_SELECT + "WHERE o.id = :id")
     suspend fun view(id: Long): OccView?
 

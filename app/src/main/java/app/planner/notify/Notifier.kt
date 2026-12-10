@@ -92,6 +92,7 @@ object Notifier {
      */
     fun showTask(c: Context, o: OccView, next: OccView?) {
         if (!canPost(c)) return
+        val tx = NotifTexts.get(c)
         val b = NotificationCompat.Builder(c, if (o.alarm) CH_ALARMS else CH_TASKS)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle(o.title)
@@ -105,8 +106,8 @@ object Notifier {
         if (o.alarm && o.timerSec > 0) {
             val windowMs = o.timerSec * 1000L
             val end = System.currentTimeMillis() + windowMs
-            val line1 = "конец таймера в ${hm(end)}"
-            val line2 = if (next != null) "следующий будильник в ${hm(next.dueMillis)}" else "следующего будильника нет"
+            val line1 = NotifTexts.fill(tx.alarmEnd, end)
+            val line2 = if (next != null) NotifTexts.fill(tx.alarmNext, next.dueMillis) else "следующего будильника нет"
             b.setContentText(line1)
                 .setStyle(NotificationCompat.BigTextStyle().bigText("$line1\n$line2"))
                 .setCategory(NotificationCompat.CATEGORY_ALARM)
@@ -115,9 +116,9 @@ object Notifier {
                 .setTimeoutAfter(windowMs)          // когда таймер вышел, уведомление убирается
         } else {
             val nextLine = next?.let { "Следующее: ${it.title} — ${hm(it.dueMillis)}" }
-            b.setContentText(nextLine ?: "Пора!")
+            b.setContentText(nextLine ?: tx.task)
                 .setSubText(hm(o.dueMillis))
-                .setStyle(NotificationCompat.BigTextStyle().bigText(listOfNotNull("Пора!", nextLine).joinToString("\n")))
+                .setStyle(NotificationCompat.BigTextStyle().bigText(listOfNotNull(tx.task, nextLine).joinToString("\n")))
                 .setCategory(NotificationCompat.CATEGORY_REMINDER)
                 .setTimeoutAfter(REACTION_MS)       // страховка: исчезнет через 5 минут даже если приложение не проснётся
         }
@@ -154,7 +155,7 @@ object Notifier {
         val b = NotificationCompat.Builder(c, CH_TIMER)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle(title)
-            .setContentText("Таймер завершён")
+            .setContentText(NotifTexts.get(c).actionTimerEnd)
             .setAutoCancel(true)
             .setContentIntent(openApp(c))
         notificationManager(c).notify(occId.toInt(), b.build())
@@ -182,7 +183,7 @@ object Notifier {
         val b = NotificationCompat.Builder(c, CH_TIMER)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle("Таймер")
-            .setContentText("Время вышло")
+            .setContentText(NotifTexts.get(c).timerEnd)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(Notification.CATEGORY_ALARM)

@@ -18,6 +18,9 @@ class TaskRepo(private val c: Context) {
     private val dao = AppDb.get(c).tasks()
     private val zone: ZoneId get() = ZoneId.systemDefault()
 
+    fun observeRange(from: Long, to: Long) = dao.observeRange(from, to)
+    fun observeTasks() = dao.observeTasks()
+
     fun observe(from: Long, to: Long, alarmOnly: Boolean) = dao.observe(from, to, if (alarmOnly) 1 else 0)
 
     suspend fun add(t: TaskEntity): Long {

@@ -19,6 +19,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.Role
 import app.planner.data.Settings
+import app.planner.notify.NotifTexts
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import app.planner.data.ThemeMode
 
 class Module(val route: String, val title: String, val icon: TileIcon, val stage: Int)
@@ -102,7 +107,10 @@ fun ModuleScreen(m: Module, onBack: () -> Unit, onHome: () -> Unit) {
 }
 
 @Composable
-fun SettingsScreen(s: Settings, onChange: (Settings) -> Unit, onBack: () -> Unit, onHome: () -> Unit) {
+fun SettingsScreen(
+    s: Settings, onChange: (Settings) -> Unit, pushUndo: (suspend () -> Unit) -> Unit,
+    onBack: () -> Unit, onHome: () -> Unit
+) {
     val c = LocalPanel.current
     Column(Modifier.fillMaxSize().circuitBackground(c)) {
         TopBar("Настройки", onBack, onHome)
@@ -127,6 +135,8 @@ fun SettingsScreen(s: Settings, onChange: (Settings) -> Unit, onBack: () -> Unit
             SwitchRow("Предлагать вернуть несохранённый текст", "Если случайно вышла из экрана с текстом.", s.draftPrompt) {
                 onChange(s.copy(draftPrompt = it))
             }
+            Spacer(Modifier.height(20.dp))
+            NotifTextsSection(pushUndo)
         }
     }
 }
@@ -157,4 +167,51 @@ fun UndoBar(onUndo: () -> Unit, onClose: () -> Unit, modifier: Modifier = Modifi
             TextButton(onClick = onClose) { Text("✕", color = c.text, fontSize = 18.sp) }
         }
     }
+}
+
+/** Тексты уведомлений. Правка применяется кнопкой «Сохранить» и отменяется панелью «Вернуть». */
+@Composable
+private fun NotifTextsSection(pushUndo: (suspend () -> Unit) -> Unit) {
+    val c = LocalPanel.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val start = remember { NotifTexts.get(ctx) }
+    var task by remember { mutableStateOf(start.task) }
+    var alarmEnd by remember { mutableStateOf(start.alarmEnd) }
+    var alarmNext by remember { mutableStateOf(start.alarmNext) }
+    var timerEnd by remember { mutableStateOf(start.timerEnd) }
+    var actionEnd by remember { mutableStateOf(start.actionTimerEnd) }
+
+    fun apply(new: NotifTexts.T) {
+        val old = NotifTexts.get(ctx)
+        if (new == old) return
+        NotifTexts.set(ctx, new)
+        pushUndo { NotifTexts.set(ctx, old) }
+    }
+
+    Text("Тексты уведомлений", color = c.accent, fontWeight = FontWeight.Bold)
+    Text("Вместо стандартных слов. Где написано {время}, подставится нужное время.", color = c.text.copy(alpha = .7f), fontSize = 12.sp)
+    Spacer(Modifier.height(8.dp))
+    NotifField("Обычная задача", task) { task = it }
+    NotifField("Будильник: конец таймера", alarmEnd) { alarmEnd = it }
+    NotifField("Будильник: следующий", alarmNext) { alarmNext = it }
+    NotifField("Таймер закончился", timerEnd) { timerEnd = it }
+    NotifField("Таймер после задачи закончился", actionEnd) { actionEnd = it }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(
+            onClick = {
+                apply(NotifTexts.T(task.trim(), alarmEnd.trim(), alarmNext.trim(), timerEnd.trim(), actionEnd.trim()))
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = androidx.compose.ui.graphics.Color.White)
+        ) { Text("Сохранить") }
+        TextButton(onClick = {
+            val d = NotifTexts.DEFAULT
+            task = d.task; alarmEnd = d.alarmEnd; alarmNext = d.alarmNext; timerEnd = d.timerEnd; actionEnd = d.actionTimerEnd
+            apply(d)
+        }) { Text("Сбросить", color = c.accent) }
+    }
+}
+
+@Composable
+private fun NotifField(label: String, v: String, set: (String) -> Unit) {
+    OutlinedTextField(v, set, label = { Text(label) }, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
 }

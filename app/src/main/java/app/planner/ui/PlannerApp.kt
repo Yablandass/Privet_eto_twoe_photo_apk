@@ -11,7 +11,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import app.planner.AppViewModel
 
-private val READY = setOf("tasks", "alarms", "timer", "calc")
+private val READY = setOf("tasks", "alarms", "timer", "calc", "calendar")
 
 @Composable
 fun PlannerApp(vm: AppViewModel) {
@@ -24,11 +24,12 @@ fun PlannerApp(vm: AppViewModel) {
             NavHost(nav, startDestination = "home") {
                 composable("home") { HomeScreen({ nav.navigate(it) }, { nav.navigate("settings") }) }
                 composable("settings") {
-                    SettingsScreen(s, vm::change, { nav.popBackStack() }, goHome)
+                    SettingsScreen(s, vm::change, vm::pushUndo, { nav.popBackStack() }, goHome)
                 }
                 // Готовые разделы
                 composable("tasks") { TasksScreen(false, vm, { nav.popBackStack() }, goHome) }
                 composable("alarms") { TasksScreen(true, vm, { nav.popBackStack() }, goHome) }
+                composable("calendar") { CalendarScreen(vm, { nav.popBackStack() }, goHome) }
                 composable("timer") { TimerScreen({ nav.popBackStack() }, goHome) }
                 composable("calc") { CalcScreen({ nav.popBackStack() }, goHome) }
                 // Остальные пока заглушки с честной подписью

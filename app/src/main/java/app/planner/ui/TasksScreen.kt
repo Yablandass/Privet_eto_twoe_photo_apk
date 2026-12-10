@@ -136,7 +136,7 @@ fun TasksScreen(alarmMode: Boolean, app: AppViewModel, onBack: () -> Unit, onHom
 }
 
 @Composable
-private fun OccRow(o: OccView, onToggle: () -> Unit, onSkip: () -> Unit, onDelete: () -> Unit) {
+internal fun OccRow(o: OccView, onToggle: () -> Unit, onSkip: () -> Unit, onDelete: () -> Unit) {
     val c = LocalPanel.current
     val struck = o.status == Status.DONE || o.status == Status.MISSED
     val statusText = when (o.status) {
