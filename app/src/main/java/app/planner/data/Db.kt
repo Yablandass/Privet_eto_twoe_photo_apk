@@ -88,7 +88,9 @@ interface TaskDao {
     suspend fun setStatus(id: Long, status: Int, doneAt: Long?)
 
     /** Список на экране: от начала сегодняшнего дня и на неделю вперёд. */
-    @Query(VIEW_SELECT + "WHERE o.dueMillis >= :from AND o.dueMillis < :to AND (:alarmOnly = 0 OR t.alarm = 1) ORDER BY o.dueMillis")
+    // alarmOnly = 1: только будильники (всегда с таймером). alarmOnly = 0: только обычные задачи.
+    @Query(VIEW_SELECT + "WHERE o.dueMillis >= :from AND o.dueMillis < :to AND " +
+        "((:alarmOnly = 1 AND t.alarm = 1 AND t.timerSec > 0) OR (:alarmOnly = 0 AND t.alarm = 0)) ORDER BY o.dueMillis")
     fun observe(from: Long, to: Long, alarmOnly: Int): Flow<List<OccView>>
 
     @Query(VIEW_SELECT + "WHERE o.id = :id")
@@ -97,6 +99,14 @@ interface TaskDao {
     /** Для строки «Следующее: …» в уведомлении. */
     @Query(VIEW_SELECT + "WHERE o.dueMillis > :after AND o.status IN (0, 3) ORDER BY o.dueMillis LIMIT 1")
     suspend fun nextAfter(after: Long): OccView?
+
+    /** Для строки «следующий будильник в …». */
+    @Query(VIEW_SELECT + "WHERE o.dueMillis > :after AND o.status IN (0, 3) AND t.alarm = 1 ORDER BY o.dueMillis LIMIT 1")
+    suspend fun nextAlarmAfter(after: Long): OccView?
+
+    /** Старые обычные будильники без таймера: таких больше не должно быть. */
+    @Query("SELECT * FROM task WHERE alarm = 1 AND timerSec = 0")
+    suspend fun plainAlarms(): List<TaskEntity>
 
     /** Всё, что ещё ждёт срабатывания. Нужно при запуске и после перезагрузки телефона. */
     @Query(VIEW_SELECT + "WHERE o.status IN (0, 3)")

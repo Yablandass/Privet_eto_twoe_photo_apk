@@ -34,6 +34,10 @@ class TaskRepo(private val c: Context) {
         if (t.notify || t.alarm) Scheduler.setAt(c, id, due, Receivers.ACT_FIRE, t.alarm)
     }
 
+    /** Окно реакции. У будильника это сам таймер, у обычной задачи — 5 минут. */
+    private fun windowMs(v: OccView): Long =
+        if (v.alarm && v.timerSec > 0) v.timerSec * 1000L else Notifier.REACTION_MS
+
     private fun cancelSignals(occId: Long) {
         Scheduler.cancel(c, Receivers.ACT_FIRE, occId)
         Scheduler.cancel(c, Receivers.ACT_TIMEOUT, occId)
@@ -46,8 +50,9 @@ class TaskRepo(private val c: Context) {
         val v = dao.view(occId) ?: return
         if (v.status != Status.PENDING && v.status != Status.SNOOZED) return
         dao.task(v.taskId)?.let { ensureNext(it) }          // сразу готовим следующее срабатывание
-        Notifier.showTask(c, v, dao.nextAfter(v.dueMillis))
-        Scheduler.setAt(c, occId, System.currentTimeMillis() + Notifier.REACTION_MS, Receivers.ACT_TIMEOUT, false)
+        val next = if (v.alarm) dao.nextAlarmAfter(v.dueMillis) else dao.nextAfter(v.dueMillis)
+        Notifier.showTask(c, v, next)
+        Scheduler.setAt(c, occId, System.currentTimeMillis() + windowMs(v), Receivers.ACT_TIMEOUT, false)
     }
 
     /** Через 5 минут без реакции: пропущено, уведомление убрано из шторки, запись осталась в приложении. */
@@ -67,7 +72,8 @@ class TaskRepo(private val c: Context) {
         val now = System.currentTimeMillis()
         dao.setStatus(occId, Status.DONE, now)
         cancelSignals(occId)
-        if (v.timerSec > 0) {
+        // У будильника таймер уже был окном реакции, второй раз его не запускаем
+        if (v.timerSec > 0 && !v.alarm) {
             val end = now + v.timerSec * 1000L
             Scheduler.setAt(c, occId, end, Receivers.ACT_ACTION_TIMER_END, false)
             Notifier.showDone(c, v, end)
@@ -135,12 +141,14 @@ class TaskRepo(private val c: Context) {
      */
     suspend fun refreshAll(afterBoot: Boolean) {
         val now = System.currentTimeMillis()
+        // Убираем старые обычные будильники (без таймера): их больше нет в приложении
+        for (t in dao.plainAlarms()) delete(t.id)
         for (v in dao.waiting()) {
             if (!(v.notify || v.alarm)) continue
             when (v.status) {
                 Status.PENDING -> when {
                     // Окно реакции давно закрыто (например, телефон был выключен)
-                    v.dueMillis + Notifier.REACTION_MS < now -> {
+                    v.dueMillis + windowMs(v) < now -> {
                         dao.setStatus(v.id, Status.MISSED, null)
                         cancelSignals(v.id)
                     }

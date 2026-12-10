@@ -187,8 +187,8 @@ private fun AddDialog(alarmMode: Boolean, onDismiss: () -> Unit, onSave: (TaskEn
 
     var title by remember { mutableStateOf(if (alarmMode) "Будильник" else "") }
     var notify by remember { mutableStateOf(true) }
-    var loud by remember { mutableStateOf(false) }
-    var timerMin by remember { mutableStateOf("") }
+    // У будильника таймер обязателен (по умолчанию 5 минут), у задачи он необязательный
+    var timerMin by remember { mutableStateOf(if (alarmMode) "5" else "") }
     var repeat by remember { mutableIntStateOf(Repeat.ONCE) }
     var mask by remember { mutableIntStateOf(0b0011111) }       // по умолчанию пн–пт
     var interval by remember { mutableStateOf("2") }
@@ -201,12 +201,14 @@ private fun AddDialog(alarmMode: Boolean, onDismiss: () -> Unit, onSave: (TaskEn
         val iv = interval.toIntOrNull() ?: 0
         if (repeat == Repeat.WEEKDAYS && mask == 0) { error = "Выбери хотя бы один день недели"; return }
         if (repeat == Repeat.INTERVAL && iv <= 0) { error = "Впиши, через сколько дней повторять"; return }
-        val alarm = alarmMode || loud
+        val alarm = alarmMode
+        val minutes = (timerMin.toIntOrNull() ?: 0).coerceIn(0, 24 * 60)
+        if (alarmMode && minutes <= 0) { error = "Впиши, на сколько минут ставить таймер"; return }
         val task = TaskEntity(
             title = t,
             notify = notify || alarm,
             alarm = alarm,
-            timerSec = (timerMin.toIntOrNull() ?: 0).coerceIn(0, 24 * 60) * 60,
+            timerSec = minutes * 60,
             repeatType = repeat,
             weekMask = mask,
             intervalDays = iv,
@@ -260,9 +262,13 @@ private fun AddDialog(alarmMode: Boolean, onDismiss: () -> Unit, onSave: (TaskEn
                     )
                 }
 
-                if (!alarmMode) {
-                    SwitchLine("Показывать уведомление", notify || loud) { notify = it }
-                    SwitchLine("Громкий сигнал, как у будильника", loud) { loud = it }
+                if (alarmMode) {
+                    OutlinedTextField(
+                        timerMin, { timerMin = it.filter(Char::isDigit).take(4); error = null },
+                        label = { Text("Таймер, минут") }, singleLine = true, modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    SwitchLine("Показывать уведомление", notify) { notify = it }
                     OutlinedTextField(
                         timerMin, { timerMin = it.filter(Char::isDigit).take(4); error = null },
                         label = { Text("Таймер после выполнения, минут (необязательно)") }, singleLine = true, modifier = Modifier.fillMaxWidth()

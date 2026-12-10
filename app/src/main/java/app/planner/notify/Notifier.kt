@@ -84,25 +84,43 @@ object Notifier {
 
     private fun canPost(c: Context): Boolean = notificationManager(c).areNotificationsEnabled()
 
-    /** Уведомление о наступившей задаче: заголовок, текст «Следующее: …» и кнопки. */
+    /**
+     * Уведомление о наступившей задаче.
+     * Будильник (всегда с таймером): в шапке идёт обратный отсчёт «осталось 00:30», который
+     * система обновляет каждую секунду сама, ниже — «конец таймера в …» и «следующий будильник в …».
+     * Обычная задача: «Пора!» и «Следующее: …».
+     */
     fun showTask(c: Context, o: OccView, next: OccView?) {
         if (!canPost(c)) return
-        val nextLine = next?.let { "Следующее: ${it.title} — ${hm(it.dueMillis)}" }
         val b = NotificationCompat.Builder(c, if (o.alarm) CH_ALARMS else CH_TASKS)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle(o.title)
-            .setContentText(nextLine ?: "Пора!")
-            .setSubText(hm(o.dueMillis))
-            .setStyle(NotificationCompat.BigTextStyle().bigText(listOfNotNull("Пора!", nextLine).joinToString("\n")))
-            .setCategory(if (o.alarm) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setOnlyAlertOnce(true)                 // звук не повторяется сам
             .setAutoCancel(false)
             .setContentIntent(openApp(c))
             .addAction(0, "✓ Выполнено", action(c, Receivers.ACT_DONE, o.id))
             .addAction(0, "Отложить на 10 мин", action(c, Receivers.ACT_SNOOZE, o.id))
-            // Страховка: само уведомление исчезнет через 5 минут даже если приложение не проснётся
-            .setTimeoutAfter(REACTION_MS)
+
+        if (o.alarm && o.timerSec > 0) {
+            val windowMs = o.timerSec * 1000L
+            val end = System.currentTimeMillis() + windowMs
+            val line1 = "конец таймера в ${hm(end)}"
+            val line2 = if (next != null) "следующий будильник в ${hm(next.dueMillis)}" else "следующего будильника нет"
+            b.setContentText(line1)
+                .setStyle(NotificationCompat.BigTextStyle().bigText("$line1\n$line2"))
+                .setCategory(NotificationCompat.CATEGORY_ALARM)
+                .setSubText("осталось")
+                .setWhen(end).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
+                .setTimeoutAfter(windowMs)          // когда таймер вышел, уведомление убирается
+        } else {
+            val nextLine = next?.let { "Следующее: ${it.title} — ${hm(it.dueMillis)}" }
+            b.setContentText(nextLine ?: "Пора!")
+                .setSubText(hm(o.dueMillis))
+                .setStyle(NotificationCompat.BigTextStyle().bigText(listOfNotNull("Пора!", nextLine).joinToString("\n")))
+                .setCategory(NotificationCompat.CATEGORY_REMINDER)
+                .setTimeoutAfter(REACTION_MS)       // страховка: исчезнет через 5 минут даже если приложение не проснётся
+        }
         notificationManager(c).notify(o.id.toInt(), b.build())
     }
 
