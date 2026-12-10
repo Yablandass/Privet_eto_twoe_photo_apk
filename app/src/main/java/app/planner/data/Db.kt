@@ -75,6 +75,62 @@ interface EventDao {
     @Query("SELECT * FROM event ORDER BY epochDay, hour, minute") fun observeAll(): Flow<List<EventEntity>>
 }
 
+/** Пресет — сохранённый распорядок: название и набор задач со временем. */
+@Entity(tableName = "preset")
+data class PresetEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String
+)
+
+/** Задача внутри пресета. */
+@Entity(tableName = "preset_item")
+data class PresetItemEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val presetId: Long,
+    val title: String,
+    val hour: Int,
+    val minute: Int,
+    val notify: Boolean = true,
+    val timerSec: Int = 0
+)
+
+/** Применение пресета на конкретный день. Созданные задачи после этого живут сами по себе. */
+@Entity(tableName = "preset_run")
+data class PresetRunEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val presetId: Long,
+    val name: String,
+    val epochDay: Long
+)
+
+/** Какая задача к какому применению пресета относится (для группы в календаре). */
+@Entity(tableName = "run_task")
+data class RunTaskEntity(
+    @PrimaryKey val taskId: Long,
+    val runId: Long
+)
+
+@Dao
+interface PresetDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putPreset(p: PresetEntity): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putItems(items: List<PresetItemEntity>)
+    @Query("DELETE FROM preset_item WHERE presetId = :id") suspend fun deleteItemsOf(id: Long)
+    @Query("DELETE FROM preset WHERE id = :id") suspend fun deletePreset(id: Long)
+    @Query("SELECT * FROM preset WHERE id = :id") suspend fun preset(id: Long): PresetEntity?
+    @Query("SELECT * FROM preset_item WHERE presetId = :id") suspend fun items(id: Long): List<PresetItemEntity>
+    @Query("SELECT * FROM preset ORDER BY name") fun observePresets(): Flow<List<PresetEntity>>
+    @Query("SELECT * FROM preset_item") fun observeItems(): Flow<List<PresetItemEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putRun(r: PresetRunEntity): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putRunTask(t: RunTaskEntity)
+    @Query("SELECT * FROM preset_run WHERE id = :id") suspend fun run(id: Long): PresetRunEntity?
+    @Query("DELETE FROM preset_run WHERE id = :id") suspend fun deleteRun(id: Long)
+    @Query("SELECT taskId FROM run_task WHERE runId = :id") suspend fun runTaskIds(id: Long): List<Long>
+    @Query("DELETE FROM run_task WHERE runId = :id") suspend fun deleteRunTasks(id: Long)
+    @Query("SELECT * FROM preset_run") fun observeRuns(): Flow<List<PresetRunEntity>>
+    @Query("SELECT * FROM run_task") fun observeRunTasks(): Flow<List<RunTaskEntity>>
+}
+
 /** Строка для списка: срабатывание вместе с данными задачи. */
 data class OccView(
     val id: Long,
@@ -165,10 +221,48 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
     }
 }
 
-@Database(entities = [TaskEntity::class, OccurrenceEntity::class, EventEntity::class], version = 3, exportSchema = false)
+/** Версия 4: добавились пресеты. Задачи и события не трогаются. */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `preset` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL)"
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `preset_item` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`presetId` INTEGER NOT NULL, " +
+                "`title` TEXT NOT NULL, " +
+                "`hour` INTEGER NOT NULL, " +
+                "`minute` INTEGER NOT NULL, " +
+                "`notify` INTEGER NOT NULL, " +
+                "`timerSec` INTEGER NOT NULL)"
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `preset_run` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`presetId` INTEGER NOT NULL, " +
+                "`name` TEXT NOT NULL, " +
+                "`epochDay` INTEGER NOT NULL)"
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `run_task` (" +
+                "`taskId` INTEGER NOT NULL, `runId` INTEGER NOT NULL, PRIMARY KEY(`taskId`))"
+        )
+    }
+}
+
+@Database(
+    entities = [
+        TaskEntity::class, OccurrenceEntity::class, EventEntity::class,
+        PresetEntity::class, PresetItemEntity::class, PresetRunEntity::class, RunTaskEntity::class
+    ],
+    version = 4, exportSchema = false
+)
 abstract class AppDb : RoomDatabase() {
     abstract fun tasks(): TaskDao
     abstract fun events(): EventDao
+    abstract fun presets(): PresetDao
 
     companion object {
         @Volatile private var inst: AppDb? = null
@@ -176,7 +270,7 @@ abstract class AppDb : RoomDatabase() {
             inst ?: Room.databaseBuilder(c.applicationContext, AppDb::class.java, "planner.db")
                 // Версия 1 была пустой заготовкой без данных, поэтому её можно пересоздать.
                 // С версии 2 любые изменения таблиц будут идти через миграции без потери задач.
-                .addMigrations(MIGRATION_2_3)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
                 .fallbackToDestructiveMigrationFrom(1)
                 .build().also { inst = it }
         }

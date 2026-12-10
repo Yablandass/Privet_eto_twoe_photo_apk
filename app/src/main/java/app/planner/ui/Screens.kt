@@ -24,11 +24,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import app.planner.data.ThemeMode
+import app.planner.data.AppTheme
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.text.style.TextAlign
 
 class Module(val route: String, val title: String, val icon: TileIcon, val stage: Int)
 
-/** Десять плиток главного экрана, в том порядке, как на картинках. */
+/** Все разделы приложения. На главном экране — девять из них, остальные на экране «Все разделы». */
 val MODULES = listOf(
     Module("tasks", "Ежедневные задачи", TileIcon.TASKS, 2),
     Module("alarms", "Будильники", TileIcon.ALARM, 2),
@@ -42,38 +52,96 @@ val MODULES = listOf(
     Module("chats", "Чаты", TileIcon.CHATS, 6),
 )
 
-/** Фон «плата»: тонкие линии с кружками. Рисуется один раз, лёгкий. */
-private fun Modifier.circuitBackground(c: PanelColors) = this
-    .background(c.background)
-    .drawBehind {
-        val s = 1.dp.toPx()
-        var y = 60.dp.toPx()
-        while (y < size.height) {
-            drawLine(c.line.copy(alpha = .5f), Offset(0f, y), Offset(size.width * .12f, y), s)
-            drawCircle(c.line, 3.dp.toPx(), Offset(size.width * .12f, y), style = androidx.compose.ui.graphics.drawscope.Stroke(s))
-            drawLine(c.line.copy(alpha = .5f), Offset(size.width, y + 40.dp.toPx()), Offset(size.width * .9f, y + 40.dp.toPx()), s)
-            y += 150.dp.toPx()
-        }
-        drawLine(c.line.copy(alpha = .4f), Offset(size.width / 2, 0f), Offset(size.width / 2, size.height), s)
+/** Девять плиток главного экрана, как на картинках-образцах. */
+private val HOME_ROUTES = listOf("calendar", "tasks", "alarms", "timer", "calc", "widgets", "notes", "chats", "products")
+
+private fun greeting(): String {
+    val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+    return when (hour) {
+        in 5..11 -> "Доброе утро!"
+        in 12..17 -> "Добрый день!"
+        in 18..22 -> "Добрый вечер!"
+        else -> "Доброй ночи!"
     }
+}
 
 @Composable
-fun HomeScreen(onOpen: (String) -> Unit, onSettings: () -> Unit) {
+fun HomeScreen(theme: AppTheme, animate: Boolean, onOpen: (String) -> Unit, onSettings: () -> Unit) {
     val c = LocalPanel.current
-    Column(Modifier.fillMaxSize().circuitBackground(c).statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(16.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Главная", color = c.text, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
-            TextButton(onClick = onSettings) { Text("Настройки", color = c.accent) }
+    val hello = remember { greeting() }
+    Box(Modifier.fillMaxSize()) {
+        ThemeBackground(theme, animate)   // анимированный фон; сам рисуется кодом
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp)) {
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1f)) {
+                    Text(hello, color = c.homeText, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(4.dp))
+                    Text("Пусть день будет продуктивным ✨", color = c.homeText.copy(alpha = 0.85f), fontSize = 15.sp)
+                }
+                GearButton(onSettings)
+            }
+            Spacer(Modifier.height(20.dp))
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                HOME_ROUTES.mapNotNull { r -> MODULES.firstOrNull { it.route == r } }.chunked(3).forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        row.forEach { m -> Tile(m.title, m.icon, { onOpen(m.route) }, Modifier.weight(1f)) }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
+                TodayBanner { onOpen("calendar") }
+                Spacer(Modifier.height(12.dp))
+            }
+            BottomNav(onGrid = { onOpen("all") }, onBars = { onOpen("stats") }, modifier = Modifier.padding(bottom = 8.dp))
         }
-        // Ленивая сетка: тяжёлые вещи создаются только для видимых плиток
-        LazyColumn(
-            Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(12.dp, 4.dp, 12.dp, 24.dp + 56.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            items(MODULES.chunked(2)) { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    row.forEach { m -> Tile(m.title, m.icon, { onOpen(m.route) }, Modifier.weight(1f)) }
+    }
+}
+
+@Composable
+private fun TodayBanner(onClick: () -> Unit) {
+    val c = LocalPanel.current
+    val shape = RoundedCornerShape(30.dp)
+    Row(
+        Modifier.fillMaxWidth().height(60.dp).clip(shape)
+            .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = if (c.dark) 0.18f else 0.36f), Color.White.copy(alpha = if (c.dark) 0.06f else 0.16f))))
+            .border(1.2.dp, Color.White.copy(alpha = 0.4f), shape)
+            .clickable(onClick = onClick).padding(horizontal = 18.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Canvas(Modifier.size(28.dp)) {
+            val ctr = Offset(size.width / 2, size.height / 2)
+            val p = Path()
+            for (i in 0 until 10) {
+                val r = if (i % 2 == 0) size.width * 0.48f else size.width * 0.2f
+                val a = Math.toRadians(-90.0 + i * 36.0)
+                val x = ctr.x + (r * Math.cos(a)).toFloat(); val y = ctr.y + (r * Math.sin(a)).toFloat()
+                if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
+            }
+            p.close()
+            drawPath(p, c.iconAccent)
+        }
+        Spacer(Modifier.width(16.dp))
+        Text("Планы на сегодня — открыть календарь", color = c.homeText, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        Canvas(Modifier.size(12.dp, 18.dp)) {
+            val p = Path().apply { moveTo(2f, 2f); lineTo(size.width - 2f, size.height / 2); lineTo(2f, size.height - 2f) }
+            drawPath(p, c.homeText, style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round))
+        }
+    }
+}
+
+/** Экран «Все разделы» (средняя кнопка внизу): все плитки, включая те, что не поместились на главный. */
+@Composable
+fun AllScreen(theme: AppTheme, onOpen: (String) -> Unit, onBack: () -> Unit, onHome: () -> Unit) {
+    Box(Modifier.fillMaxSize()) {
+        ThemeBackground(theme, false)
+        Column(Modifier.fillMaxSize()) {
+            TopBar("Все разделы", onBack, onHome)
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp).navigationBarsPadding()) {
+                MODULES.chunked(3).forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        row.forEach { m -> Tile(m.title, m.icon, { onOpen(m.route) }, Modifier.weight(1f)) }
+                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                    Spacer(Modifier.height(12.dp))
                 }
             }
         }
@@ -95,7 +163,7 @@ fun TopBar(title: String, onBack: () -> Unit, onHome: (() -> Unit)?) {
 @Composable
 fun ModuleScreen(m: Module, onBack: () -> Unit, onHome: () -> Unit) {
     val c = LocalPanel.current
-    Column(Modifier.fillMaxSize().circuitBackground(c)) {
+    Column(Modifier.fillMaxSize().background(c.background)) {
         TopBar(m.title, onBack, onHome)
         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
             Text(
@@ -112,24 +180,34 @@ fun SettingsScreen(
     onBack: () -> Unit, onHome: () -> Unit
 ) {
     val c = LocalPanel.current
-    Column(Modifier.fillMaxSize().circuitBackground(c)) {
+    Column(Modifier.fillMaxSize().background(c.background)) {
         TopBar("Настройки", onBack, onHome)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
             Text("Тема", color = c.accent, fontWeight = FontWeight.Bold)
-            listOf(ThemeMode.SYSTEM to "Как в телефоне", ThemeMode.LIGHT to "Светлая (оранжевая)", ThemeMode.DARK to "Тёмная (фиолетовая)")
-                .forEach { (mode, label) ->
-                    Row(
-                        Modifier.fillMaxWidth().selectable(s.theme == mode, role = Role.RadioButton) { onChange(s.copy(theme = mode)) }
-                            .padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(s.theme == mode, null)
-                        Spacer(Modifier.width(12.dp))
-                        Text(label, color = c.text)
+            AppTheme.entries.forEach { th ->
+                val swatch = panelFor(th)
+                Row(
+                    Modifier.fillMaxWidth().selectable(s.theme == th, role = Role.RadioButton) { onChange(s.copy(theme = th)) }
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(s.theme == th, null)
+                    Spacer(Modifier.width(12.dp))
+                    Canvas(Modifier.size(22.dp)) {
+                        drawCircle(swatch.background)
+                        drawCircle(swatch.iconAccent, size.width * 0.28f)
+                        drawCircle(Color.White.copy(alpha = 0.6f), size.width / 2, style = Stroke(1.dp.toPx()))
                     }
+                    Spacer(Modifier.width(10.dp))
+                    Text(th.title, color = c.text)
                 }
+            }
+            Spacer(Modifier.height(8.dp))
+            SwitchRow("Анимация фона", "Двигаются пузырьки, цветы, звёзды. Если выключить, фон будет неподвижной картинкой.", s.animate) {
+                onChange(s.copy(animate = it))
+            }
             Spacer(Modifier.height(16.dp))
-            SwitchRow("Режим экономии", "Выключает украшения. Будильники и уведомления работают как обычно.", s.powerSave) {
+            SwitchRow("Режим экономии", "Выключает анимацию фона. Будильники и уведомления работают как обычно.", s.powerSave) {
                 onChange(s.copy(powerSave = it))
             }
             SwitchRow("Предлагать вернуть несохранённый текст", "Если случайно вышла из экрана с текстом.", s.draftPrompt) {

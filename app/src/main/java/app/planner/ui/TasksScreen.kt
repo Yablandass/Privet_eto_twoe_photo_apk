@@ -52,7 +52,7 @@ private fun dayTitle(epochDay: Long): String {
 
 /** Экран «Ежедневные задачи» (alarmMode = false) и «Будильники» (alarmMode = true). Один и тот же код. */
 @Composable
-fun TasksScreen(alarmMode: Boolean, app: AppViewModel, onBack: () -> Unit, onHome: () -> Unit) {
+fun TasksScreen(alarmMode: Boolean, app: AppViewModel, onBack: () -> Unit, onHome: () -> Unit, onPresets: () -> Unit = {}) {
     val c = LocalPanel.current
     val ctx = LocalContext.current.applicationContext
     val repo = remember { TaskRepo(ctx) }
@@ -85,6 +85,11 @@ fun TasksScreen(alarmMode: Boolean, app: AppViewModel, onBack: () -> Unit, onHom
             modifier = Modifier.fillMaxWidth().padding(12.dp, 4.dp),
             colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = androidx.compose.ui.graphics.Color.White)
         ) { Text(if (alarmMode) "+ Новый будильник" else "+ Новая задача") }
+        if (!alarmMode) {
+            OutlinedButton(onClick = onPresets, modifier = Modifier.fillMaxWidth().padding(12.dp, 0.dp)) {
+                Text("Пресеты (готовые распорядки)", color = c.accent)
+            }
+        }
 
         if (rows.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {

@@ -29,6 +29,7 @@ import app.planner.AppViewModel
 import app.planner.data.EventEntity
 import app.planner.data.EventRepo
 import app.planner.data.OccView
+import app.planner.data.PresetRepo
 import app.planner.data.Status
 import app.planner.data.TaskEntity
 import app.planner.data.TaskRepo
@@ -84,6 +85,7 @@ fun CalendarScreen(app: AppViewModel, onBack: () -> Unit, onHome: () -> Unit) {
     val ctx = LocalContext.current.applicationContext
     val repo = remember { TaskRepo(ctx) }
     val eventRepo = remember { EventRepo(ctx) }
+    val presetRepo = remember { PresetRepo(ctx) }
     val scope = rememberCoroutineScope()
     val zone = remember { ZoneId.systemDefault() }
 
@@ -99,12 +101,21 @@ fun CalendarScreen(app: AppViewModel, onBack: () -> Unit, onHome: () -> Unit) {
     val tasks by tasksFlow.collectAsStateWithLifecycle(emptyList())
     val eventsFlow = remember { eventRepo.observeAll() }
     val events by eventsFlow.collectAsStateWithLifecycle(emptyList())
+    val presetsFlow = remember { presetRepo.observePresets() }
+    val presets by presetsFlow.collectAsStateWithLifecycle(emptyList())
+    val runsFlow = remember { presetRepo.observeRuns() }
+    val runs by runsFlow.collectAsStateWithLifecycle(emptyList())
+    val runTasksFlow = remember { presetRepo.observeRunTasks() }
+    val runTasks by runTasksFlow.collectAsStateWithLifecycle(emptyList())
+    val runOf = remember(runTasks) { runTasks.associate { it.taskId to it.runId } }
+    val runName = remember(runs) { runs.associate { it.id to it.name } }
 
     val byDay = remember(stored, tasks, ym) { withProjected(stored, tasks, from, to, zone).groupBy { epochDayOf(it.dueMillis, zone) } }
     val today = LocalDate.now().toEpochDay()
 
     // Окно создания/правки события: null — закрыто
     var dialog by remember { mutableStateOf<EventDialogState?>(null) }
+    var pickPreset by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().background(c.background)) {
         TopBar("Календарь", onBack, onHome)
@@ -159,6 +170,8 @@ fun CalendarScreen(app: AppViewModel, onBack: () -> Unit, onHome: () -> Unit) {
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(dayHeader(selected), color = c.accent, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                OutlinedButton(onClick = { pickPreset = true }, enabled = presets.isNotEmpty()) { Text("Пресет", color = c.accent) }
+                Spacer(Modifier.width(6.dp))
                 Button(
                     onClick = { dialog = EventDialogState(null) },
                     colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = Color.White)
@@ -185,25 +198,44 @@ fun CalendarScreen(app: AppViewModel, onBack: () -> Unit, onHome: () -> Unit) {
             if (dayEvents.isEmpty() && list.isEmpty()) {
                 Text("На этот день ничего нет.", color = c.text.copy(alpha = .7f), modifier = Modifier.padding(vertical = 12.dp))
             }
-            list.forEach { o ->
-                if (o.id < 0) {
-                    ProjectedRow(o)
-                } else {
-                    OccRow(
-                        o,
-                        onToggle = { scope.launch { if (o.status == Status.DONE) repo.reopen(o.id) else repo.complete(o.id, false) } },
-                        onSkip = { scope.launch { repo.skip(o.id) } },
-                        onDelete = {
-                            scope.launch {
-                                val snap = repo.delete(o.taskId)
-                                if (snap != null) app.pushUndo { repo.restore(snap) }
-                            }
+            // Применённые пресеты: одна свёрнутая строка с названием и временем, раскрывается в список задач
+            val groups = list.filter { it.id >= 0 && runOf[it.taskId] != null }.groupBy { runOf.getValue(it.taskId) }
+            groups.forEach { (runId, occs) ->
+                PresetGroup(
+                    runId = runId, name = runName[runId] ?: "Пресет", occs = occs,
+                    onDelete = {
+                        scope.launch {
+                            val snap = presetRepo.removeRun(runId)
+                            if (snap != null) app.pushUndo { presetRepo.restoreRun(snap) }
                         }
-                    )
-                }
+                    }
+                ) { o -> TaskRowFor(o, repo, app) }
+            }
+            list.filter { it.id < 0 || runOf[it.taskId] == null }.forEach { o ->
+                if (o.id < 0) ProjectedRow(o) else TaskRowFor(o, repo, app)
             }
             Spacer(Modifier.height(96.dp))
         }
+    }
+
+    if (pickPreset) {
+        PresetPickerDialog(
+            presets = presets, dayTitle = dayHeader(selected),
+            onDismiss = { pickPreset = false },
+            onPick = { p ->
+                pickPreset = false
+                scope.launch {
+                    val r = presetRepo.apply(p.id, selected) ?: return@launch
+                    val msg = when {
+                        r.created == 0 -> "Ничего не создано: время всех задач уже прошло"
+                        r.skipped > 0 -> "Создано задач: ${r.created}. Пропущено (время прошло): ${r.skipped}"
+                        else -> "Создано задач: ${r.created}"
+                    }
+                    android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_LONG).show()
+                    if (r.created > 0) app.pushUndo { presetRepo.removeRun(r.runId) }
+                }
+            }
+        )
     }
 
     dialog?.let { st ->
@@ -221,6 +253,82 @@ fun CalendarScreen(app: AppViewModel, onBack: () -> Unit, onHome: () -> Unit) {
                 }
             }
         )
+    }
+}
+
+/** Применение пресета на выбранный день прямо из календаря. */
+@Composable
+private fun PresetPickerDialog(
+    presets: List<app.planner.data.PresetEntity>, dayTitle: String,
+    onPick: (app.planner.data.PresetEntity) -> Unit, onDismiss: () -> Unit
+) {
+    val c = LocalPanel.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Применить пресет") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("День: $dayTitle", fontSize = 12.sp)
+                presets.forEach { p ->
+                    TextButton(onClick = { onPick(p) }, modifier = Modifier.fillMaxWidth()) {
+                        Text(p.name, color = c.accent, modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
+    )
+}
+
+/** Строка задачи с действиями: отметить, пропустить, удалить (с возможностью вернуть). */
+@Composable
+private fun TaskRowFor(o: OccView, repo: TaskRepo, app: AppViewModel) {
+    val scope = rememberCoroutineScope()
+    OccRow(
+        o,
+        onToggle = { scope.launch { if (o.status == Status.DONE) repo.reopen(o.id) else repo.complete(o.id, false) } },
+        onSkip = { scope.launch { repo.skip(o.id) } },
+        onDelete = {
+            scope.launch {
+                val snap = repo.delete(o.taskId)
+                if (snap != null) app.pushUndo { repo.restore(snap) }
+            }
+        }
+    )
+}
+
+/** Группа задач от одного применения пресета. Свёрнута: название, время от и до, сколько выполнено. */
+@Composable
+private fun PresetGroup(runId: Long, name: String, occs: List<OccView>, onDelete: () -> Unit, row: @Composable (OccView) -> Unit) {
+    val c = LocalPanel.current
+    var open by rememberSaveable(runId) { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    val sorted = occs.sortedBy { it.dueMillis }
+    val done = sorted.count { it.status == Status.DONE }
+    val fmt = SimpleDateFormat("HH:mm", RU)
+    Surface(Modifier.fillMaxWidth().padding(vertical = 3.dp), color = c.surface, shape = RoundedCornerShape(14.dp)) {
+        Column {
+            Row(Modifier.clickable { open = !open }.padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (open) "▾" else "▸", color = c.accent, fontSize = 18.sp)
+                Column(Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 10.dp)) {
+                    Text(name, color = c.text, fontWeight = FontWeight.Bold)
+                    Text(
+                        "${fmt.format(Date(sorted.first().dueMillis))}–${fmt.format(Date(sorted.last().dueMillis))} · выполнено $done из ${sorted.size}",
+                        color = c.text.copy(alpha = .65f), fontSize = 12.sp
+                    )
+                }
+                Box {
+                    TextButton(onClick = { menu = true }) { Text("⋮", color = c.text, fontSize = 20.sp) }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text("Удалить всю цепочку") }, onClick = { menu = false; onDelete() })
+                    }
+                }
+            }
+            if (open) {
+                Column(Modifier.padding(horizontal = 6.dp, vertical = 2.dp)) { sorted.forEach { row(it) } }
+            }
+        }
     }
 }
 

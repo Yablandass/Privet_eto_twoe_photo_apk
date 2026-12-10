@@ -1,6 +1,5 @@
 package app.planner.ui
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -8,54 +7,58 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import app.planner.data.ThemeMode
+import app.planner.data.AppTheme
 
-/** Цвета панелей. Рисуются кодом, поэтому почти ничего не весят. */
+/** Цвета темы. Всё рисуется кодом, поэтому темы почти ничего не весят. */
 class PanelColors(
-    val background: Color,
-    val line: Color,          // тонкие «платы» на фоне
+    val background: Color,    // фон внутренних экранов
+    val line: Color,
     val tileTop: Color,
-    val tileBottom: Color,
+    val tileBottom: Color,    // цвет «спокойных» кнопок
     val tileEdge: Color,
-    val accent: Color,        // значки, косые полоски ///
-    val ink: Color,           // текст на плитке
-    val text: Color,          // текст на фоне
-    val surface: Color,
-    val dark: Boolean
+    val accent: Color,        // главные кнопки, переключатели
+    val ink: Color,           // текст на светлых кнопках
+    val text: Color,          // текст на внутренних экранах
+    val surface: Color,       // диалоги, панели
+    val dark: Boolean,
+    val homeText: Color,      // текст на главном экране (поверх картинки)
+    val iconBody: Color,      // значки на плитках: корпус
+    val iconShade: Color,     // значки: тёмные части
+    val iconAccent: Color     // значки: яркие части
 )
 
-// Светлая: персиковый фон и оранжевые плитки (фото 1)
-val LightPanel = PanelColors(
-    background = Color(0xFFF4E4DB), line = Color(0xFFF0B79A),
-    tileTop = Color(0xFFFFC09A), tileBottom = Color(0xFFFA9558),
-    tileEdge = Color(0xFFF26A1B), accent = Color(0xFFEF5F0E),
-    ink = Color(0xFF2B2623), text = Color(0xFF2B2623),
-    surface = Color(0xFFFFE8DB), dark = false
+private fun pc(
+    bg: Long, text: Long, accent: Long, surface: Long, dark: Boolean, homeText: Long,
+    body: Long, shade: Long, ico: Long
+) = PanelColors(
+    background = Color(bg), line = Color(accent), tileTop = Color(body), tileBottom = Color(body),
+    tileEdge = Color(shade), accent = Color(accent), ink = Color(0xFF1E1B26), text = Color(text),
+    surface = Color(surface), dark = dark, homeText = Color(homeText),
+    iconBody = Color(body), iconShade = Color(shade), iconAccent = Color(ico)
 )
 
-// Тёмная: чёрный фон и фиолетовые плитки (фото 2)
-val DarkPanel = PanelColors(
-    background = Color(0xFF0D0A14), line = Color(0xFF3E2A78),
-    tileTop = Color(0xFFD2C2F2), tileBottom = Color(0xFFB7A0E6),
-    tileEdge = Color(0xFF5B30B8), accent = Color(0xFF5A2CB5),
-    ink = Color(0xFF1C1726), text = Color(0xFFEDE7FA),
-    surface = Color(0xFF1B1530), dark = true
-)
+fun panelFor(t: AppTheme): PanelColors = when (t) {
+    AppTheme.FRUTIGER -> pc(0xFFEAE6E2, 0xFF2A2724, 0xFFE0560A, 0xFFF8E6D6, false, 0xFFFFFFFF, 0xFFF1F1F1, 0xFF3B3B3F, 0xFFFF7A1A)
+    AppTheme.CYAN_ORANGE -> pc(0xFF0E2B2B, 0xFFF1EBDD, 0xFFD9621F, 0xFF1A3D3C, true, 0xFFFFFFFF, 0xFFF4E6C8, 0xFF2F6B63, 0xFFEE6A2A)
+    AppTheme.PASTEL -> pc(0xFFF3EAE2, 0xFF3A3A33, 0xFFC0602A, 0xFFFBEFE3, false, 0xFF35352F, 0xFFFAF1DC, 0xFF6F7A66, 0xFFE8873F)
+    AppTheme.SUCCULENT -> pc(0xFF3F4A47, 0xFFF0EEEC, 0xFFA9557F, 0xFF55625E, true, 0xFFFFFFFF, 0xFFEFEAEA, 0xFF6E8A80, 0xFFC987A9)
+    AppTheme.STAR_DREAM -> pc(0xFF1D1A3A, 0xFFF2EBFA, 0xFFD2563F, 0xFF2C2650, true, 0xFFFFFFFF, 0xFFF1E4F3, 0xFF4B3F8F, 0xFFFF8A7A)
+    AppTheme.RETRO_POOL -> pc(0xFF0B2A4A, 0xFFEAF6FF, 0xFFC42E96, 0xFF12395E, true, 0xFFFFFFFF, 0xFFDDEBFF, 0xFF23427F, 0xFFFF4FC0)
+    AppTheme.PURPLE_SKY -> pc(0xFF0F0A1E, 0xFFEDE7FA, 0xFF8348CF, 0xFF21183A, true, 0xFFFFFFFF, 0xFFD8CBF2, 0xFF4B2F8A, 0xFF9B5BE8)
+}
 
-val LocalPanel = staticCompositionLocalOf { LightPanel }
+val LocalPanel = staticCompositionLocalOf { panelFor(AppTheme.FRUTIGER) }
 
 @Composable
-fun PlannerTheme(mode: ThemeMode, content: @Composable () -> Unit) {
-    val dark = when (mode) {
-        ThemeMode.SYSTEM -> isSystemInDarkTheme()
-        ThemeMode.LIGHT -> false
-        ThemeMode.DARK -> true
-    }
-    val p = if (dark) DarkPanel else LightPanel
-    val scheme = if (dark) darkColorScheme(
-        primary = p.accent, background = p.background, surface = p.surface, onBackground = p.text, onSurface = p.text
+fun PlannerTheme(theme: AppTheme, content: @Composable () -> Unit) {
+    val p = panelFor(theme)
+    val white = Color.White
+    val scheme = if (p.dark) darkColorScheme(
+        primary = p.accent, onPrimary = white, background = p.background, surface = p.surface,
+        onBackground = p.text, onSurface = p.text
     ) else lightColorScheme(
-        primary = p.accent, background = p.background, surface = p.surface, onBackground = p.text, onSurface = p.text
+        primary = p.accent, onPrimary = white, background = p.background, surface = p.surface,
+        onBackground = p.text, onSurface = p.text
     )
     CompositionLocalProvider(LocalPanel provides p) {
         MaterialTheme(colorScheme = scheme, content = content)

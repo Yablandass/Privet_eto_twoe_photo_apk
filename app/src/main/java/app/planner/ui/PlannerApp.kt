@@ -17,17 +17,23 @@ private val READY = setOf("tasks", "alarms", "timer", "calc", "calendar")
 fun PlannerApp(vm: AppViewModel) {
     val s by vm.settings.collectAsStateWithLifecycle()
     PlannerTheme(s.theme) {
+        val animate = s.animate && !s.powerSave
         val nav = rememberNavController()
         val goHome = { nav.popBackStack("home", inclusive = false); Unit }
         Box(Modifier.fillMaxSize()) {
             // Системная кнопка «Назад» работает через NavHost сама
             NavHost(nav, startDestination = "home") {
-                composable("home") { HomeScreen({ nav.navigate(it) }, { nav.navigate("settings") }) }
+                composable("home") { HomeScreen(s.theme, animate, { nav.navigate(it) }, { nav.navigate("settings") }) }
+                composable("all") { AllScreen(s.theme, { nav.navigate(it) }, { nav.popBackStack() }, goHome) }
+                composable("stats") {
+                    ModuleScreen(Module("stats", "Статистика", TileIcon.TASKS, 4), { nav.popBackStack() }, goHome)
+                }
                 composable("settings") {
                     SettingsScreen(s, vm::change, vm::pushUndo, { nav.popBackStack() }, goHome)
                 }
                 // Готовые разделы
-                composable("tasks") { TasksScreen(false, vm, { nav.popBackStack() }, goHome) }
+                composable("tasks") { TasksScreen(false, vm, { nav.popBackStack() }, goHome, { nav.navigate("presets") }) }
+                composable("presets") { PresetsScreen(vm, { nav.popBackStack() }, goHome) }
                 composable("alarms") { TasksScreen(true, vm, { nav.popBackStack() }, goHome) }
                 composable("calendar") { CalendarScreen(vm, { nav.popBackStack() }, goHome) }
                 composable("timer") { TimerScreen({ nav.popBackStack() }, goHome) }

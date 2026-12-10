@@ -1,7 +1,12 @@
 package app.planner.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,60 +24,101 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Фигура панели: прямоугольник со срезанными углами, как на картинках. */
-private fun panelPath(w: Float, h: Float, cut: Float): Path = Path().apply {
-    moveTo(cut, 0f); lineTo(w - cut, 0f); lineTo(w, cut)
-    lineTo(w, h - cut); lineTo(w - cut, h); lineTo(cut, h)
-    lineTo(0f, h - cut); lineTo(0f, cut); close()
-}
-
 /**
- * Плитка раздела. Фон, рамка, полоски и значок рисуются кодом (векторно),
- * а текст — настоящий, не запечённый в картинку.
+ * Плитка раздела в стиле «матовое стекло». Рамка и значок рисуются кодом,
+ * а подпись — настоящий текст.
  */
 @Composable
 fun Tile(title: String, icon: TileIcon, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = LocalPanel.current
-    Box(
+    val shape = RoundedCornerShape(26.dp)
+    val top = if (c.dark) 0.20f else 0.38f
+    val bottom = if (c.dark) 0.06f else 0.16f
+    Column(
         modifier
-            .height(104.dp)
+            .aspectRatio(0.98f)
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = top), Color.White.copy(alpha = bottom))))
+            .border(1.2.dp, Color.White.copy(alpha = 0.40f), shape)
             .clickable(onClick = onClick)
-            .drawWithCache {
-                val cut = 20.dp.toPx()
-                val path = panelPath(size.width, size.height, cut)
-                val inner = Path().apply {
-                    val m = 6.dp.toPx()
-                    moveTo(cut + m, m); lineTo(size.width - cut - m, m)
-                    lineTo(size.width - m, cut + m); lineTo(size.width - m, size.height - cut - m)
-                    lineTo(size.width - cut - m, size.height - m); lineTo(cut + m, size.height - m)
-                    lineTo(m, size.height - cut - m); lineTo(m, cut + m); close()
-                }
-                val fill = Brush.verticalGradient(listOf(c.tileTop, c.tileBottom))
-                onDrawBehind {
-                    drawPath(path, fill)
-                    drawPath(path, c.tileEdge, style = Stroke(3.dp.toPx()))
-                    drawPath(inner, c.tileEdge.copy(alpha = 0.45f), style = Stroke(1.dp.toPx()))
-                    // косые полоски /// в правом нижнем углу
-                    for (i in 0 until 3) {
-                        val x = size.width - 46.dp.toPx() + i * 8.dp.toPx()
-                        val y = size.height - 12.dp.toPx()
-                        drawLine(c.accent, Offset(x, y), Offset(x + 8.dp.toPx(), y - 10.dp.toPx()), 3.dp.toPx())
-                    }
-                }
-            }
-            .padding(horizontal = 18.dp),
-        contentAlignment = Alignment.CenterStart
+            .padding(6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Canvas(Modifier.size(44.dp)) { drawTileIcon(icon, c) }
-            Spacer(Modifier.width(10.dp))
-            Text(
-                title.uppercase(), color = c.ink, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 0.5.sp, textAlign = TextAlign.Start, maxLines = 2, modifier = Modifier.weight(1f)
-            )
-            Canvas(Modifier.size(14.dp, 20.dp)) {
-                val p = Path().apply { moveTo(2f, 2f); lineTo(size.width - 2f, size.height / 2); lineTo(2f, size.height - 2f) }
-                drawPath(p, c.ink, style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        Canvas(Modifier.size(52.dp)) { drawTileIcon(icon, c) }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            title, color = c.homeText, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Center, maxLines = 2, lineHeight = 14.sp
+        )
+    }
+}
+
+/** Круглая стеклянная кнопка с шестерёнкой (настройки). */
+@Composable
+fun GearButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val c = LocalPanel.current
+    Box(
+        modifier.size(48.dp).clip(CircleShape)
+            .background(Color.White.copy(alpha = if (c.dark) 0.16f else 0.30f))
+            .border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(Modifier.size(26.dp)) {
+            val ctr = Offset(size.width / 2, size.height / 2)
+            val r = size.width * 0.28f
+            drawCircle(c.homeText, r, ctr, style = Stroke(3.dp.toPx()))
+            for (i in 0 until 8) {
+                val a = Math.toRadians(i * 45.0)
+                val ca = Math.cos(a).toFloat(); val sa = Math.sin(a).toFloat()
+                drawLine(c.homeText, Offset(ctr.x + ca * r * 1.15f, ctr.y + sa * r * 1.15f),
+                    Offset(ctr.x + ca * size.width * 0.46f, ctr.y + sa * size.width * 0.46f), 3.5.dp.toPx(), StrokeCap.Round)
+            }
+        }
+    }
+}
+
+enum class NavIcon { HOME, GRID, BARS }
+
+/** Нижняя стеклянная панель: Главная / Все разделы / Статистика. */
+@Composable
+fun BottomNav(onGrid: () -> Unit, onBars: () -> Unit, modifier: Modifier = Modifier) {
+    val c = LocalPanel.current
+    val shape = RoundedCornerShape(32.dp)
+    Row(
+        modifier.fillMaxWidth().height(64.dp).clip(shape)
+            .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = if (c.dark) 0.18f else 0.36f), Color.White.copy(alpha = if (c.dark) 0.06f else 0.16f))))
+            .border(1.2.dp, Color.White.copy(alpha = 0.4f), shape),
+        horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically
+    ) {
+        NavButton(NavIcon.HOME, true) {}
+        NavButton(NavIcon.GRID, false, onGrid)
+        NavButton(NavIcon.BARS, false, onBars)
+    }
+}
+
+@Composable
+private fun NavButton(icon: NavIcon, active: Boolean, onClick: () -> Unit) {
+    val c = LocalPanel.current
+    val col = if (active) c.iconAccent else c.homeText.copy(alpha = 0.75f)
+    Box(Modifier.size(56.dp).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(28.dp)) {
+            val w = size.width; val h = size.height
+            when (icon) {
+                NavIcon.HOME -> {
+                    val roof = Path().apply { moveTo(w * .05f, h * .5f); lineTo(w * .5f, h * .08f); lineTo(w * .95f, h * .5f); close() }
+                    drawPath(roof, col)
+                    drawRoundRect(col, Offset(w * .17f, h * .48f), Size(w * .66f, h * .44f), androidx.compose.ui.geometry.CornerRadius(4f))
+                }
+                NavIcon.GRID -> for (i in 0..3) {
+                    drawCircle(col, w * 0.17f, Offset(w * (0.27f + (i % 2) * 0.46f), h * (0.27f + (i / 2) * 0.46f)), style = Stroke(2.5.dp.toPx()))
+                }
+                NavIcon.BARS -> {
+                    drawRoundRect(col, Offset(w * .08f, h * .6f), Size(w * .22f, h * .32f), androidx.compose.ui.geometry.CornerRadius(4f))
+                    drawRoundRect(col, Offset(w * .39f, h * .35f), Size(w * .22f, h * .57f), androidx.compose.ui.geometry.CornerRadius(4f))
+                    drawRoundRect(col, Offset(w * .70f, h * .08f), Size(w * .22f, h * .84f), androidx.compose.ui.geometry.CornerRadius(4f))
+                }
             }
         }
     }
@@ -80,75 +126,90 @@ fun Tile(title: String, icon: TileIcon, onClick: () -> Unit, modifier: Modifier 
 
 enum class TileIcon { TASKS, ALARM, CALENDAR, CALC, TIMER, WHEEL, PRODUCTS, WIDGETS, NOTES, CHATS }
 
-/** Простые значки, нарисованные линиями. Никаких картинок. */
+/** Значки плиток. Рисуются кодом в цветах темы: никаких картинок. */
 private fun DrawScope.drawTileIcon(icon: TileIcon, c: PanelColors) {
     val w = size.width; val h = size.height
+    val body = c.iconBody; val shade = c.iconShade; val acc = c.iconAccent
     val st = Stroke(3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-    val dark = c.ink
+    val rr = { r: Float -> androidx.compose.ui.geometry.CornerRadius(r) }
     when (icon) {
-        TileIcon.TASKS -> for (i in 0..2) {
-            val y = h * (0.2f + i * 0.3f)
-            drawLine(c.accent, Offset(w * .05f, y), Offset(w * .15f, y + h * .07f), 3.dp.toPx())
-            drawLine(c.accent, Offset(w * .15f, y + h * .07f), Offset(w * .28f, y - h * .07f), 3.dp.toPx())
-            drawRoundRect(c.accent.copy(alpha = .55f), Offset(w * .4f, y - h * .06f), Size(w * .55f, h * .13f),
-                androidx.compose.ui.geometry.CornerRadius(8f))
+        TileIcon.TASKS -> {
+            drawRoundRect(shade, Offset(w * .14f, h * .1f), Size(w * .72f, h * .86f), rr(10f))
+            drawRoundRect(body, Offset(w * .2f, h * .2f), Size(w * .6f, h * .72f), rr(6f))
+            drawRoundRect(acc, Offset(w * .36f, h * .04f), Size(w * .28f, h * .13f), rr(6f))
+            for (i in 0..2) {
+                val y = h * (.34f + i * .21f)
+                drawLine(acc, Offset(w * .27f, y), Offset(w * .32f, y + h * .05f), 3.dp.toPx(), StrokeCap.Round)
+                drawLine(acc, Offset(w * .32f, y + h * .05f), Offset(w * .4f, y - h * .04f), 3.dp.toPx(), StrokeCap.Round)
+                drawLine(shade.copy(alpha = .5f), Offset(w * .48f, y), Offset(w * .72f, y), 3.dp.toPx(), StrokeCap.Round)
+            }
         }
         TileIcon.ALARM -> {
-            drawCircle(c.accent, w * .36f, Offset(w / 2, h * .55f), style = st)
-            drawLine(dark, Offset(w / 2, h * .55f), Offset(w / 2, h * .35f), 3.dp.toPx(), StrokeCap.Round)
-            drawLine(dark, Offset(w / 2, h * .55f), Offset(w * .65f, h * .55f), 3.dp.toPx(), StrokeCap.Round)
-            drawCircle(c.accent, w * .1f, Offset(w * .2f, h * .13f)); drawCircle(c.accent, w * .1f, Offset(w * .8f, h * .13f))
+            drawCircle(acc, w * .13f, Offset(w * .2f, h * .17f)); drawCircle(acc, w * .13f, Offset(w * .8f, h * .17f))
+            drawCircle(body, w * .38f, Offset(w / 2, h * .55f))
+            drawCircle(shade, w * .38f, Offset(w / 2, h * .55f), style = st)
+            drawLine(shade, Offset(w / 2, h * .55f), Offset(w / 2, h * .36f), 3.dp.toPx(), StrokeCap.Round)
+            drawLine(acc, Offset(w / 2, h * .55f), Offset(w * .66f, h * .62f), 3.dp.toPx(), StrokeCap.Round)
         }
         TileIcon.CALENDAR -> {
-            drawRoundRect(c.accent, Offset(w * .08f, h * .15f), Size(w * .84f, h * .2f), androidx.compose.ui.geometry.CornerRadius(8f))
-            drawRoundRect(dark.copy(alpha = .4f), Offset(w * .08f, h * .15f), Size(w * .84f, h * .75f),
-                androidx.compose.ui.geometry.CornerRadius(8f), style = Stroke(2.dp.toPx()))
-            for (r in 0..2) for (k in 0..3) drawRect(
-                if (r == 2 && k == 3) c.accent else dark.copy(alpha = .25f),
-                Offset(w * (.16f + k * .19f), h * (.45f + r * .17f)), Size(w * .11f, h * .1f))
+            drawRoundRect(body, Offset(w * .06f, h * .14f), Size(w * .76f, h * .74f), rr(10f))
+            drawRoundRect(acc, Offset(w * .06f, h * .14f), Size(w * .76f, h * .2f), rr(10f))
+            drawRoundRect(shade, Offset(w * .22f, h * .06f), Size(w * .06f, h * .14f), rr(4f))
+            drawRoundRect(shade, Offset(w * .58f, h * .06f), Size(w * .06f, h * .14f), rr(4f))
+            for (r in 0..1) for (k in 0..2) drawRoundRect(shade.copy(alpha = .35f),
+                Offset(w * (.14f + k * .21f), h * (.42f + r * .2f)), Size(w * .14f, h * .13f), rr(3f))
+            drawCircle(shade, w * .22f, Offset(w * .76f, h * .74f))
+            drawLine(body, Offset(w * .76f, h * .74f), Offset(w * .76f, h * .62f), 2.5.dp.toPx(), StrokeCap.Round)
+            drawLine(body, Offset(w * .76f, h * .74f), Offset(w * .85f, h * .78f), 2.5.dp.toPx(), StrokeCap.Round)
         }
         TileIcon.CALC -> {
-            val cells = listOf(0 to 0, 1 to 0, 0 to 1, 1 to 1)
-            cells.forEachIndexed { i, (x, y) ->
-                drawRoundRect(if (i == 3) c.accent else dark, Offset(w * (.08f + x * .45f), h * (.08f + y * .45f)),
-                    Size(w * .39f, h * .39f), androidx.compose.ui.geometry.CornerRadius(8f))
-            }
+            drawRoundRect(shade, Offset(w * .12f, h * .06f), Size(w * .76f, h * .88f), rr(12f))
+            drawRoundRect(body.copy(alpha = .8f), Offset(w * .2f, h * .14f), Size(w * .6f, h * .17f), rr(4f))
+            for (i in 0..3) drawRoundRect(if (i == 3) acc else body,
+                Offset(w * (.2f + (i % 2) * .32f), h * (.4f + (i / 2) * .26f)), Size(w * .26f, h * .2f), rr(5f))
         }
         TileIcon.TIMER -> {
-            drawCircle(dark, w * .38f, Offset(w / 2, h * .58f), style = st)
-            drawArc(c.accent, -90f, 90f, true, Offset(w * .12f, h * .2f), Size(w * .76f, h * .76f))
-            drawLine(dark, Offset(w / 2, h * .08f), Offset(w / 2, h * .2f), 4.dp.toPx(), StrokeCap.Round)
+            drawRoundRect(acc, Offset(w * .42f, h * .03f), Size(w * .16f, h * .1f), rr(3f))
+            drawCircle(body, w * .4f, Offset(w / 2, h * .56f))
+            drawCircle(acc, w * .4f, Offset(w / 2, h * .56f), style = st)
+            drawLine(shade, Offset(w / 2, h * .56f), Offset(w * .66f, h * .4f), 3.dp.toPx(), StrokeCap.Round)
+            drawCircle(shade, 3.dp.toPx(), Offset(w / 2, h * .56f))
         }
         TileIcon.WHEEL -> {
-            drawCircle(c.accent, w * .4f, Offset(w / 2, h * .45f), style = st)
+            val ctr = Offset(w / 2, h * .46f)
             for (i in 0 until 6) {
-                val a = Math.toRadians(i * 60.0)
-                drawLine(c.accent, Offset(w / 2, h * .45f),
-                    Offset(w / 2 + (w * .4f * Math.cos(a)).toFloat(), h * .45f + (w * .4f * Math.sin(a)).toFloat()), 2.dp.toPx())
+                drawArc(if (i % 2 == 0) acc else body, i * 60f, 60f, true,
+                    Offset(ctr.x - w * .4f, ctr.y - w * .4f), Size(w * .8f, w * .8f))
             }
-            drawLine(dark, Offset(w * .25f, h * .95f), Offset(w * .75f, h * .95f), 4.dp.toPx(), StrokeCap.Round)
+            drawCircle(shade, w * .4f, ctr, style = st)
+            drawCircle(shade, w * .07f, ctr)
+            drawRoundRect(shade, Offset(w * .3f, h * .9f), Size(w * .4f, h * .07f), rr(4f))
         }
         TileIcon.PRODUCTS -> {
-            val p = Path().apply { moveTo(w * .05f, h * .12f); lineTo(w * .2f, h * .12f); lineTo(w * .3f, h * .65f); lineTo(w * .85f, h * .65f) }
-            drawPath(p, dark, style = st)
-            drawRoundRect(c.accent, Offset(w * .25f, h * .22f), Size(w * .65f, h * .3f), androidx.compose.ui.geometry.CornerRadius(6f))
-            drawCircle(c.accent, 4.dp.toPx(), Offset(w * .38f, h * .85f)); drawCircle(c.accent, 4.dp.toPx(), Offset(w * .75f, h * .85f))
+            drawCircle(Color(0xFF6DBE63), w * .12f, Offset(w * .32f, h * .22f))
+            drawCircle(Color(0xFFEF6A3A), w * .13f, Offset(w * .55f, h * .2f))
+            drawRoundRect(Color(0xFFF2C06B), Offset(w * .66f, h * .08f), Size(w * .14f, h * .3f), rr(8f))
+            val bk = Path().apply { moveTo(w * .06f, h * .36f); lineTo(w * .94f, h * .36f); lineTo(w * .82f, h * .9f); lineTo(w * .18f, h * .9f); close() }
+            drawPath(bk, acc)
+            for (i in 0..3) drawLine(body.copy(alpha = .75f), Offset(w * (.28f + i * .15f), h * .46f), Offset(w * (.3f + i * .14f), h * .8f), 3.dp.toPx(), StrokeCap.Round)
         }
         TileIcon.WIDGETS -> for (i in 0..3) {
-            drawRoundRect(if (i == 1) c.accent else dark.copy(alpha = if (i == 3) .7f else 1f),
-                Offset(w * (.08f + (i % 2) * .45f), h * (.08f + (i / 2) * .45f)), Size(w * .39f, h * .39f),
-                androidx.compose.ui.geometry.CornerRadius(10f))
+            drawRoundRect(
+                when (i) { 0 -> body; 1 -> acc; 2 -> shade; else -> body.copy(alpha = .7f) },
+                Offset(w * (.07f + (i % 2) * .47f), h * (.07f + (i / 2) * .47f)), Size(w * .39f, h * .39f), rr(12f)
+            )
         }
         TileIcon.NOTES -> {
-            drawRoundRect(dark.copy(alpha = .3f), Offset(w * .08f, h * .12f), Size(w * .66f, h * .8f),
-                androidx.compose.ui.geometry.CornerRadius(8f), style = Stroke(2.dp.toPx()))
-            for (i in 0..2) drawLine(c.accent, Offset(w * .2f, h * (.38f + i * .17f)), Offset(w * .6f, h * (.38f + i * .17f)), 3.dp.toPx(), StrokeCap.Round)
-            drawLine(dark, Offset(w * .95f, h * .2f), Offset(w * .6f, h * .75f), 5.dp.toPx(), StrokeCap.Round)
+            drawRoundRect(body, Offset(w * .08f, h * .08f), Size(w * .7f, h * .84f), rr(8f))
+            for (i in 0..3) drawLine(shade.copy(alpha = .5f), Offset(w * .18f, h * (.26f + i * .15f)), Offset(w * .64f, h * (.26f + i * .15f)), 2.5.dp.toPx(), StrokeCap.Round)
+            drawLine(shade, Offset(w * .92f, h * .14f), Offset(w * .5f, h * .8f), 6.dp.toPx(), StrokeCap.Round)
+            drawLine(acc, Offset(w * .55f, h * .72f), Offset(w * .5f, h * .8f), 6.dp.toPx(), StrokeCap.Round)
         }
         TileIcon.CHATS -> {
-            drawRoundRect(c.accent, Offset(w * .05f, h * .12f), Size(w * .6f, h * .45f), androidx.compose.ui.geometry.CornerRadius(14f))
-            drawRoundRect(dark, Offset(w * .4f, h * .4f), Size(w * .55f, h * .42f), androidx.compose.ui.geometry.CornerRadius(14f))
-            for (i in 0..2) drawCircle(Color.White, 2.dp.toPx(), Offset(w * (.2f + i * .13f), h * .35f))
+            drawRoundRect(shade, Offset(w * .04f, h * .1f), Size(w * .62f, h * .46f), rr(16f))
+            drawRoundRect(acc, Offset(w * .36f, h * .38f), Size(w * .6f, h * .44f), rr(16f))
+            for (i in 0..2) drawCircle(body, 2.5.dp.toPx(), Offset(w * (.21f + i * .13f), h * .33f))
+            for (i in 0..2) drawCircle(body, 2.5.dp.toPx(), Offset(w * (.53f + i * .13f), h * .6f))
         }
     }
 }
