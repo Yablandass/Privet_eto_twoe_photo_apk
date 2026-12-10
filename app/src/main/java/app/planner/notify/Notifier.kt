@@ -14,7 +14,9 @@ import android.text.style.StrikethroughSpan
 import androidx.core.app.NotificationCompat
 import app.planner.MainActivity
 import app.planner.R
+import app.planner.data.EventEntity
 import app.planner.data.OccView
+import app.planner.logic.EventColors
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -29,6 +31,10 @@ object Notifier {
     const val CH_ALARMS = "alarms"
     const val CH_TIMER = "timer"
     const val CH_COUNTDOWN = "countdown"
+    const val CH_EVENTS = "events"
+
+    // Номера уведомлений событий начинаются с миллиарда, чтобы не пересекаться с номерами задач
+    private const val EVENT_ID_BASE = 1_000_000_000
 
     /** Окно реакции: через 5 минут уведомление убирается из шторки. */
     const val REACTION_MS = 5 * 60 * 1000L
@@ -45,6 +51,9 @@ object Notifier {
 
         nm.createNotificationChannel(
             NotificationChannel(CH_TASKS, "Задачи", NotificationManager.IMPORTANCE_HIGH)
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CH_EVENTS, "События календаря", NotificationManager.IMPORTANCE_HIGH)
         )
         nm.createNotificationChannel(
             NotificationChannel(CH_ALARMS, "Будильники", NotificationManager.IMPORTANCE_HIGH).apply {
@@ -160,6 +169,42 @@ object Notifier {
             .setContentIntent(openApp(c))
         notificationManager(c).notify(occId.toInt(), b.build())
     }
+
+    // ----- События календаря -----
+
+    /**
+     * Напоминание о событии. Событие важнее задач: у него свой канал и своё цветное оформление.
+     * Обычное событие остаётся, пока его не закроют или не нажмут «Завершено».
+     * День рождения остаётся до конца дня либо до нажатия «Ок».
+     */
+    fun showEvent(c: Context, e: EventEntity) {
+        if (!canPost(c)) return
+        val head = if (e.birthday) "День рождения" else "Событие в %02d:%02d".format(e.hour, e.minute)
+        val b = NotificationCompat.Builder(c, CH_EVENTS)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle(e.title)
+            .setContentText(e.description.ifBlank { head })
+            .setStyle(
+                NotificationCompat.BigTextStyle()
+                    .bigText(listOfNotNull(head, e.description.takeIf { it.isNotBlank() }).joinToString("\n"))
+            )
+            .setColor(EventColors.argb(e.colorIdx))
+            .setCategory(NotificationCompat.CATEGORY_EVENT)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(openApp(c))
+            .addAction(0, if (e.birthday) "Ок" else "✓ Завершено", action(c, Receivers.ACT_EVENT_DONE, e.id))
+        if (e.birthday) {
+            val endOfDay = java.time.LocalDate.now().plusDays(1).atStartOfDay(java.time.ZoneId.systemDefault())
+                .toInstant().toEpochMilli()
+            b.setTimeoutAfter(maxOf(1000L, endOfDay - System.currentTimeMillis()))
+        } else {
+            b.setAutoCancel(true)
+        }
+        notificationManager(c).notify(EVENT_ID_BASE + e.id.toInt(), b.build())
+    }
+
+    fun cancelEvent(c: Context, eventId: Long) = notificationManager(c).cancel(EVENT_ID_BASE + eventId.toInt())
 
     // ----- Отдельный таймер (раздел «Таймер») -----
 

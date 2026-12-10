@@ -1,35 +1,45 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
 package app.planner.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.planner.AppViewModel
+import app.planner.data.EventEntity
+import app.planner.data.EventRepo
 import app.planner.data.OccView
 import app.planner.data.Status
 import app.planner.data.TaskEntity
 import app.planner.data.TaskRepo
+import app.planner.logic.EventColors
+import app.planner.logic.EventLogic
 import app.planner.logic.Repeat
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -67,12 +77,13 @@ private fun withProjected(stored: List<OccView>, tasks: List<TaskEntity>, from: 
     return out.sortedBy { it.dueMillis }
 }
 
-/** Календарь: месяц сеткой, нажатие на день показывает его список. */
+/** Календарь: месяц сеткой, нажатие на день показывает события и задачи этого дня. */
 @Composable
 fun CalendarScreen(app: AppViewModel, onBack: () -> Unit, onHome: () -> Unit) {
     val c = LocalPanel.current
     val ctx = LocalContext.current.applicationContext
     val repo = remember { TaskRepo(ctx) }
+    val eventRepo = remember { EventRepo(ctx) }
     val scope = rememberCoroutineScope()
     val zone = remember { ZoneId.systemDefault() }
 
@@ -86,9 +97,14 @@ fun CalendarScreen(app: AppViewModel, onBack: () -> Unit, onHome: () -> Unit) {
     val stored by storedFlow.collectAsStateWithLifecycle(emptyList())
     val tasksFlow = remember { repo.observeTasks() }
     val tasks by tasksFlow.collectAsStateWithLifecycle(emptyList())
+    val eventsFlow = remember { eventRepo.observeAll() }
+    val events by eventsFlow.collectAsStateWithLifecycle(emptyList())
 
     val byDay = remember(stored, tasks, ym) { withProjected(stored, tasks, from, to, zone).groupBy { epochDayOf(it.dueMillis, zone) } }
     val today = LocalDate.now().toEpochDay()
+
+    // Окно создания/правки события: null — закрыто
+    var dialog by remember { mutableStateOf<EventDialogState?>(null) }
 
     Column(Modifier.fillMaxSize().background(c.background)) {
         TopBar("Календарь", onBack, onHome)
@@ -99,7 +115,7 @@ fun CalendarScreen(app: AppViewModel, onBack: () -> Unit, onHome: () -> Unit) {
                 Text(
                     ym.month.getDisplayName(TextStyle.FULL_STANDALONE, RU).replaceFirstChar { it.uppercase() } + " " + ym.year,
                     color = c.text, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold,
-                    modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    modifier = Modifier.weight(1f), textAlign = TextAlign.Center
                 )
                 TextButton(onClick = { offset++ }) { Text("›", color = c.accent, fontSize = 28.sp) }
             }
@@ -112,7 +128,7 @@ fun CalendarScreen(app: AppViewModel, onBack: () -> Unit, onHome: () -> Unit) {
             // Названия дней недели
             Row {
                 listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс").forEach {
-                    Text(it, color = c.text.copy(alpha = .6f), fontSize = 12.sp, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    Text(it, color = c.text.copy(alpha = .6f), fontSize = 12.sp, modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
                 }
             }
 
@@ -128,7 +144,9 @@ fun CalendarScreen(app: AppViewModel, onBack: () -> Unit, onHome: () -> Unit) {
                             val epoch = ym.atDay(day).toEpochDay()
                             DayCell(
                                 day = day, isToday = epoch == today, isSelected = epoch == selected,
-                                items = byDay[epoch].orEmpty(), modifier = Modifier.weight(1f),
+                                items = byDay[epoch].orEmpty(),
+                                firstEventColor = events.firstOrNull { EventLogic.occursOn(it, epoch) }?.colorIdx,
+                                modifier = Modifier.weight(1f),
                                 onClick = { selected = epoch }
                             )
                         } else {
@@ -139,9 +157,32 @@ fun CalendarScreen(app: AppViewModel, onBack: () -> Unit, onHome: () -> Unit) {
             }
 
             Spacer(Modifier.height(12.dp))
-            Text(dayHeader(selected), color = c.accent, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(dayHeader(selected), color = c.accent, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                Button(
+                    onClick = { dialog = EventDialogState(null) },
+                    colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = Color.White)
+                ) { Text("+ Событие") }
+            }
+
+            // События дня: выше задач, потому что события важнее
+            val dayEvents = events.filter { EventLogic.occursOn(it, selected) }.sortedBy { it.hour * 60 + it.minute }
+            dayEvents.forEach { e ->
+                EventRow(
+                    e,
+                    onToggle = { scope.launch { eventRepo.setDone(e.id, !e.done) } },
+                    onEdit = { dialog = EventDialogState(e) },
+                    onDelete = {
+                        scope.launch {
+                            val snap = eventRepo.delete(e.id)
+                            if (snap != null) app.pushUndo { eventRepo.restore(snap) }
+                        }
+                    }
+                )
+            }
+
             val list = byDay[selected].orEmpty()
-            if (list.isEmpty()) {
+            if (dayEvents.isEmpty() && list.isEmpty()) {
                 Text("На этот день ничего нет.", color = c.text.copy(alpha = .7f), modifier = Modifier.padding(vertical = 12.dp))
             }
             list.forEach { o ->
@@ -164,34 +205,174 @@ fun CalendarScreen(app: AppViewModel, onBack: () -> Unit, onHome: () -> Unit) {
             Spacer(Modifier.height(96.dp))
         }
     }
+
+    dialog?.let { st ->
+        EventDialog(
+            initial = st.event,
+            epochDay = st.event?.epochDay ?: selected,
+            onDismiss = { dialog = null },
+            onSave = { e ->
+                dialog = null
+                scope.launch {
+                    val old = st.event
+                    val id = eventRepo.save(e)
+                    // Undo: новое событие удаляем, старое возвращаем в прежнем виде
+                    if (old == null) app.pushUndo { eventRepo.delete(id) } else app.pushUndo { eventRepo.restore(old) }
+                }
+            }
+        )
+    }
 }
+
+/** Что показывает окно события: null — создаём новое, иначе правим это. */
+private class EventDialogState(val event: EventEntity?)
 
 private fun dayHeader(epochDay: Long): String =
     LocalDate.ofEpochDay(epochDay).format(DateTimeFormatter.ofPattern("EEEE, d MMMM", RU)).replaceFirstChar { it.uppercase() }
 
 @Composable
-private fun DayCell(day: Int, isToday: Boolean, isSelected: Boolean, items: List<OccView>, modifier: Modifier, onClick: () -> Unit) {
+private fun DayCell(
+    day: Int, isToday: Boolean, isSelected: Boolean, items: List<OccView>, firstEventColor: Int?,
+    modifier: Modifier, onClick: () -> Unit
+) {
     val c = LocalPanel.current
     val bg = when {
         isSelected -> c.accent
         isToday -> c.surface
-        else -> androidx.compose.ui.graphics.Color.Transparent
+        else -> Color.Transparent
     }
-    val fg = if (isSelected) androidx.compose.ui.graphics.Color.White else c.text
+    val fg = if (isSelected) Color.White else c.text
     val hasPending = items.any { it.status == Status.PENDING || it.status == Status.SNOOZED }
     Box(
         modifier.padding(2.dp).aspectRatio(1f).clip(RoundedCornerShape(12.dp)).background(bg).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Text(day.toString(), color = fg, fontWeight = if (isToday) FontWeight.ExtraBold else FontWeight.Normal)
-        if (items.isNotEmpty()) {
-            // Точка: яркая, если есть невыполненное; блёклая, если всё уже отмечено
-            Box(
-                Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp).size(6.dp).clip(CircleShape)
-                    .background((if (isSelected) androidx.compose.ui.graphics.Color.White else c.accent).copy(alpha = if (hasPending) 1f else .35f))
-            )
+        if (items.isNotEmpty() || firstEventColor != null) {
+            Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                // Точка задач: яркая, если есть невыполненное; блёклая, если всё отмечено
+                if (items.isNotEmpty()) {
+                    Box(
+                        Modifier.size(6.dp).clip(CircleShape)
+                            .background((if (isSelected) Color.White else c.accent).copy(alpha = if (hasPending) 1f else .35f))
+                    )
+                }
+                // Точка события — цвета самого события
+                if (firstEventColor != null) {
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(Color(EventColors.argb(firstEventColor))))
+                }
+            }
         }
     }
+}
+
+@Composable
+private fun EventRow(e: EventEntity, onToggle: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
+    val c = LocalPanel.current
+    var menu by remember { mutableStateOf(false) }
+    val struck = e.done && !e.birthday
+    Surface(Modifier.fillMaxWidth().padding(vertical = 3.dp), color = c.surface, shape = RoundedCornerShape(14.dp)) {
+        Row(Modifier.height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(6.dp).fillMaxHeight().background(Color(EventColors.argb(e.colorIdx))))
+            if (e.birthday) {
+                Text("🎂", fontSize = 20.sp, modifier = Modifier.padding(horizontal = 12.dp))
+            } else {
+                Checkbox(
+                    checked = e.done, onCheckedChange = { onToggle() },
+                    colors = CheckboxDefaults.colors(checkedColor = c.accent, uncheckedColor = c.text.copy(alpha = .6f))
+                )
+            }
+            Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                Text(
+                    e.title, color = c.text.copy(alpha = if (struck) .55f else 1f), fontWeight = FontWeight.SemiBold,
+                    textDecoration = if (struck) TextDecoration.LineThrough else null
+                )
+                val extras = buildList {
+                    add("%02d:%02d".format(e.hour, e.minute))
+                    if (e.birthday) add("день рождения")
+                    if (e.remindMin >= 0) add(EventLogic.remindLabel(e.remindMin))
+                }
+                Text(extras.joinToString(" · "), color = c.text.copy(alpha = .65f), fontSize = 12.sp)
+                if (e.description.isNotBlank()) Text(e.description, color = c.text.copy(alpha = .8f), fontSize = 13.sp)
+            }
+            Box {
+                TextButton(onClick = { menu = true }) { Text("⋮", color = c.text, fontSize = 20.sp) }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text("Изменить") }, onClick = { menu = false; onEdit() })
+                    DropdownMenuItem(text = { Text("Удалить") }, onClick = { menu = false; onDelete() })
+                }
+            }
+        }
+    }
+}
+
+/** Окно создания и правки события. Дата — выбранный в календаре день. */
+@Composable
+private fun EventDialog(initial: EventEntity?, epochDay: Long, onDismiss: () -> Unit, onSave: (EventEntity) -> Unit) {
+    val c = LocalPanel.current
+    val now = remember { LocalTime.now() }
+    val time = rememberTimePickerState(
+        initialHour = initial?.hour ?: now.hour, initialMinute = initial?.minute ?: now.minute, is24Hour = true
+    )
+    var title by remember { mutableStateOf(initial?.title ?: "") }
+    var description by remember { mutableStateOf(initial?.description ?: "") }
+    var colorIdx by remember { mutableIntStateOf(initial?.colorIdx ?: 0) }
+    var remind by remember { mutableIntStateOf(initial?.remindMin ?: 0) }
+    var birthday by remember { mutableStateOf(initial?.birthday ?: false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (initial == null) "Новое событие" else "Изменить событие") },
+        confirmButton = {
+            TextButton(onClick = {
+                val t = title.trim()
+                if (t.isEmpty()) { error = "Впиши название"; return@TextButton }
+                onSave(
+                    EventEntity(
+                        id = initial?.id ?: 0L, title = t, description = description.trim(), epochDay = epochDay,
+                        hour = time.hour, minute = time.minute, colorIdx = colorIdx, remindMin = remind,
+                        done = initial?.done ?: false, birthday = birthday
+                    )
+                )
+            }) { Text("Сохранить", color = c.accent) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Дата: " + dayHeader(epochDay) + ". Чтобы выбрать другую, закрой окно и нажми на нужный день.", fontSize = 12.sp)
+                OutlinedTextField(title, { title = it; error = null }, label = { Text("Название") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(description, { description = it }, label = { Text("Описание") }, modifier = Modifier.fillMaxWidth())
+
+                Text("Время", fontWeight = FontWeight.SemiBold)
+                TimeInput(state = time)
+
+                Text("Цвет", fontWeight = FontWeight.SemiBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    EventColors.list.forEachIndexed { i, argb ->
+                        Box(
+                            Modifier.size(34.dp).clip(CircleShape).background(Color(argb))
+                                .border(if (i == colorIdx) 3.dp else 0.dp, c.text, CircleShape)
+                                .clickable { colorIdx = i }
+                        )
+                    }
+                }
+
+                Text("Напоминание", fontWeight = FontWeight.SemiBold)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    EventLogic.REMIND_OPTIONS.forEach { m ->
+                        FilterChip(selected = remind == m, onClick = { remind = m }, label = { Text(EventLogic.remindLabel(m)) })
+                    }
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("День рождения (каждый год)", modifier = Modifier.weight(1f))
+                    Switch(birthday, { birthday = it })
+                }
+                error?.let { Text(it, color = Color(0xFFD32F2F), fontSize = 13.sp) }
+            }
+        }
+    )
 }
 
 /** Будущее срабатывание по расписанию: показываем, но отмечать пока нельзя (его ещё не было). */

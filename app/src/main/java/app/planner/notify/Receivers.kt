@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import app.planner.data.EventRepo
 import app.planner.data.TaskRepo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,6 +18,8 @@ object Receivers {
     const val ACT_ACTION_TIMER_END = "app.planner.ACTION_TIMER_END"
     const val ACT_TIMER_END = "app.planner.TIMER_END"        // закончился отдельный таймер
     const val ACT_TIMER_CANCEL = "app.planner.TIMER_CANCEL"
+    const val ACT_EVENT_FIRE = "app.planner.EVENT_FIRE"      // пора напомнить о событии
+    const val ACT_EVENT_DONE = "app.planner.EVENT_DONE"      // «Завершено» в уведомлении события
 
     /** Адрес в data делает каждый сигнал уникальным (иначе Android перепутает их между собой). */
     fun intent(c: Context, act: String, occId: Long): Intent =
@@ -44,6 +47,8 @@ class PlannerReceiver : BroadcastReceiver() {
                     Receivers.ACT_ACTION_TIMER_END -> repo.onActionTimerEnd(occId)
                     Receivers.ACT_TIMER_END -> TimerStore.onEnd(app)
                     Receivers.ACT_TIMER_CANCEL -> TimerStore.cancel(app)
+                    Receivers.ACT_EVENT_FIRE -> EventRepo(app).onFire(occId)
+                    Receivers.ACT_EVENT_DONE -> EventRepo(app).onDoneFromNotification(occId)
                 }
             } finally {
                 pending.finish()

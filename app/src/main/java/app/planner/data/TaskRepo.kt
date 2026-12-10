@@ -163,5 +163,6 @@ class TaskRepo(private val c: Context) {
             }
         }
         dao.allTasks().forEach { ensureNext(it) }
+        EventRepo(c).refreshAll()
     }
 }

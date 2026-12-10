@@ -2,6 +2,8 @@ package app.planner.data
 
 import android.content.Context
 import androidx.room.*
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import app.planner.logic.RepeatRule
 import kotlinx.coroutines.flow.Flow
 
@@ -48,6 +50,30 @@ data class OccurrenceEntity(
     val status: Int = Status.PENDING,
     val doneAtMillis: Long? = null
 )
+
+/** Событие календаря. День рождения (birthday) повторяется каждый год в тот же день. */
+@Entity(tableName = "event")
+data class EventEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val description: String = "",
+    val epochDay: Long,            // день события (для дня рождения — первый)
+    val hour: Int = 9,
+    val minute: Int = 0,
+    val colorIdx: Int = 0,
+    val remindMin: Int = -1,       // за сколько минут напомнить; -1 — не напоминать
+    val done: Boolean = false,
+    val birthday: Boolean = false
+)
+
+@Dao
+interface EventDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(e: EventEntity): Long
+    @Query("DELETE FROM event WHERE id = :id") suspend fun delete(id: Long)
+    @Query("SELECT * FROM event WHERE id = :id") suspend fun get(id: Long): EventEntity?
+    @Query("SELECT * FROM event") suspend fun all(): List<EventEntity>
+    @Query("SELECT * FROM event ORDER BY epochDay, hour, minute") fun observeAll(): Flow<List<EventEntity>>
+}
 
 /** Строка для списка: срабатывание вместе с данными задачи. */
 data class OccView(
@@ -120,9 +146,29 @@ interface TaskDao {
     suspend fun waiting(): List<OccView>
 }
 
-@Database(entities = [TaskEntity::class, OccurrenceEntity::class], version = 2, exportSchema = false)
+/** Версия 3: добавилась таблица событий. Задачи при этом не трогаются. */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `event` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`title` TEXT NOT NULL, " +
+                "`description` TEXT NOT NULL, " +
+                "`epochDay` INTEGER NOT NULL, " +
+                "`hour` INTEGER NOT NULL, " +
+                "`minute` INTEGER NOT NULL, " +
+                "`colorIdx` INTEGER NOT NULL, " +
+                "`remindMin` INTEGER NOT NULL, " +
+                "`done` INTEGER NOT NULL, " +
+                "`birthday` INTEGER NOT NULL)"
+        )
+    }
+}
+
+@Database(entities = [TaskEntity::class, OccurrenceEntity::class, EventEntity::class], version = 3, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun tasks(): TaskDao
+    abstract fun events(): EventDao
 
     companion object {
         @Volatile private var inst: AppDb? = null
@@ -130,6 +176,7 @@ abstract class AppDb : RoomDatabase() {
             inst ?: Room.databaseBuilder(c.applicationContext, AppDb::class.java, "planner.db")
                 // Версия 1 была пустой заготовкой без данных, поэтому её можно пересоздать.
                 // С версии 2 любые изменения таблиц будут идти через миграции без потери задач.
+                .addMigrations(MIGRATION_2_3)
                 .fallbackToDestructiveMigrationFrom(1)
                 .build().also { inst = it }
         }
