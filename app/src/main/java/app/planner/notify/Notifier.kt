@@ -1,0 +1,176 @@
+package app.planner.notify
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.media.AudioAttributes
+import android.media.RingtoneManager
+import android.net.Uri
+import android.text.SpannableString
+import android.text.style.StrikethroughSpan
+import androidx.core.app.NotificationCompat
+import app.planner.MainActivity
+import app.planner.R
+import app.planner.data.OccView
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Все уведомления приложения.
+ * Каждая задача — своё уведомление с собственным номером (id = номер срабатывания),
+ * поэтому непрочитанное не блокирует и не заменяет следующие.
+ */
+object Notifier {
+    const val CH_TASKS = "tasks"
+    const val CH_ALARMS = "alarms"
+    const val CH_TIMER = "timer"
+    const val CH_COUNTDOWN = "countdown"
+
+    /** Окно реакции: через 5 минут уведомление убирается из шторки. */
+    const val REACTION_MS = 5 * 60 * 1000L
+    const val SNOOZE_MS = 10 * 60 * 1000L
+
+    // Номер уведомления отдельного таймера. Номера срабатываний — это id из базы (они меньше).
+    const val TIMER_NOTIF_ID = Int.MAX_VALUE
+
+    fun ensureChannels(c: Context) {
+        val nm = c.getSystemService(NotificationManager::class.java)
+        val alarmSound: Uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+        val alarmAttrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+
+        nm.createNotificationChannel(
+            NotificationChannel(CH_TASKS, "Задачи", NotificationManager.IMPORTANCE_HIGH)
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CH_ALARMS, "Будильники", NotificationManager.IMPORTANCE_HIGH).apply {
+                setSound(alarmSound, alarmAttrs)
+                enableVibration(true)
+            }
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CH_TIMER, "Таймер завершён", NotificationManager.IMPORTANCE_HIGH).apply {
+                setSound(alarmSound, alarmAttrs)
+            }
+        )
+        // Тихий канал для идущего обратного отсчёта: без звука
+        nm.createNotificationChannel(
+            NotificationChannel(CH_COUNTDOWN, "Обратный отсчёт", NotificationManager.IMPORTANCE_LOW).apply {
+                setSound(null, null)
+            }
+        )
+    }
+
+    private fun hm(millis: Long) = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(millis))
+
+    private fun openApp(c: Context): PendingIntent = PendingIntent.getActivity(
+        c, 0, Intent(c, MainActivity::class.java),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    )
+
+    private fun action(c: Context, act: String, occId: Long): PendingIntent = PendingIntent.getBroadcast(
+        c, 0, Receivers.intent(c, act, occId),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    )
+
+    private fun strike(text: String): CharSequence =
+        SpannableString(text).apply { setSpan(StrikethroughSpan(), 0, text.length, 0) }
+
+    private fun notificationManager(c: Context) = c.getSystemService(NotificationManager::class.java)
+
+    private fun canPost(c: Context): Boolean = notificationManager(c).areNotificationsEnabled()
+
+    /** Уведомление о наступившей задаче: заголовок, текст «Следующее: …» и кнопки. */
+    fun showTask(c: Context, o: OccView, next: OccView?) {
+        if (!canPost(c)) return
+        val nextLine = next?.let { "Следующее: ${it.title} — ${hm(it.dueMillis)}" }
+        val b = NotificationCompat.Builder(c, if (o.alarm) CH_ALARMS else CH_TASKS)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle(o.title)
+            .setContentText(nextLine ?: "Пора!")
+            .setSubText(hm(o.dueMillis))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(listOfNotNull("Пора!", nextLine).joinToString("\n")))
+            .setCategory(if (o.alarm) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setOnlyAlertOnce(true)                 // звук не повторяется сам
+            .setAutoCancel(false)
+            .setContentIntent(openApp(c))
+            .addAction(0, "✓ Выполнено", action(c, Receivers.ACT_DONE, o.id))
+            .addAction(0, "Отложить на 10 мин", action(c, Receivers.ACT_SNOOZE, o.id))
+            // Страховка: само уведомление исчезнет через 5 минут даже если приложение не проснётся
+            .setTimeoutAfter(REACTION_MS)
+        notificationManager(c).notify(o.id.toInt(), b.build())
+    }
+
+    /**
+     * После «Выполнено»: то же уведомление становится «✓ Выполнено» с зачёркнутым названием.
+     * Если у задачи есть таймер — показывается обратный отсчёт (считает сама система, приложение не нужно).
+     */
+    fun showDone(c: Context, o: OccView, timerEndMillis: Long?) {
+        if (!canPost(c)) return
+        val b = NotificationCompat.Builder(c, CH_COUNTDOWN)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle(strike(o.title))
+            .setContentText(if (timerEndMillis != null) "✓ Выполнено · таймер действия" else "✓ Выполнено")
+            .setContentIntent(openApp(c))
+            .setOnlyAlertOnce(true)
+        if (timerEndMillis != null) {
+            b.setWhen(timerEndMillis).setUsesChronometer(true).setChronometerCountDown(true)
+                .setOngoing(true)
+                .setTimeoutAfter(timerEndMillis - System.currentTimeMillis() + 1000)
+        } else {
+            b.setTimeoutAfter(8000)   // сообщение «выполнено» само пропадает
+        }
+        notificationManager(c).notify(o.id.toInt(), b.build())
+    }
+
+    fun cancel(c: Context, occId: Long) = notificationManager(c).cancel(occId.toInt())
+
+    /** Таймер действия закончился. */
+    fun showActionTimerEnd(c: Context, occId: Long, title: String) {
+        if (!canPost(c)) return
+        val b = NotificationCompat.Builder(c, CH_TIMER)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle(title)
+            .setContentText("Таймер завершён")
+            .setAutoCancel(true)
+            .setContentIntent(openApp(c))
+        notificationManager(c).notify(occId.toInt(), b.build())
+    }
+
+    // ----- Отдельный таймер (раздел «Таймер») -----
+
+    fun showTimerRunning(c: Context, endMillis: Long) {
+        if (!canPost(c)) return
+        val b = NotificationCompat.Builder(c, CH_COUNTDOWN)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle("Таймер")
+            .setContentText("Осталось")
+            .setWhen(endMillis).setUsesChronometer(true).setChronometerCountDown(true)
+            .setOngoing(true)
+            .setContentIntent(openApp(c))
+            .addAction(0, "Отмена", PendingIntent.getBroadcast(
+                c, 0, Receivers.intent(c, Receivers.ACT_TIMER_CANCEL, -1),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+        notificationManager(c).notify(TIMER_NOTIF_ID, b.build())
+    }
+
+    fun showTimerEnd(c: Context) {
+        if (!canPost(c)) return
+        val b = NotificationCompat.Builder(c, CH_TIMER)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle("Таймер")
+            .setContentText("Время вышло")
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(Notification.CATEGORY_ALARM)
+            .setContentIntent(openApp(c))
+        notificationManager(c).notify(TIMER_NOTIF_ID, b.build())
+    }
+
+    fun cancelTimer(c: Context) = notificationManager(c).cancel(TIMER_NOTIF_ID)
+}

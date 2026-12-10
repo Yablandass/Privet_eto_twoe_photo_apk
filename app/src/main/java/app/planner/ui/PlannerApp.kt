@@ -11,6 +11,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import app.planner.AppViewModel
 
+private val READY = setOf("tasks", "alarms", "timer", "calc")
+
 @Composable
 fun PlannerApp(vm: AppViewModel) {
     val s by vm.settings.collectAsStateWithLifecycle()
@@ -24,7 +26,13 @@ fun PlannerApp(vm: AppViewModel) {
                 composable("settings") {
                     SettingsScreen(s, vm::change, { nav.popBackStack() }, goHome)
                 }
-                MODULES.forEach { m ->
+                // Готовые разделы
+                composable("tasks") { TasksScreen(false, vm, { nav.popBackStack() }, goHome) }
+                composable("alarms") { TasksScreen(true, vm, { nav.popBackStack() }, goHome) }
+                composable("timer") { TimerScreen({ nav.popBackStack() }, goHome) }
+                composable("calc") { CalcScreen({ nav.popBackStack() }, goHome) }
+                // Остальные пока заглушки с честной подписью
+                MODULES.filter { it.route !in READY }.forEach { m ->
                     composable(m.route) { ModuleScreen(m, { nav.popBackStack() }, goHome) }
                 }
             }

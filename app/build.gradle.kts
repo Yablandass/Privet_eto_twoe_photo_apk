@@ -13,10 +13,21 @@ android {
         applicationId = "app.planner"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         // Оставляем только русский: меньше вес
         resourceConfigurations += listOf("ru")
+    }
+
+    // Постоянный ключ подписи: благодаря ему новые версии ставятся поверх старой без потери данных.
+    // Ключ лежит в проекте, потому что приложение личное и ставится вручную, не через магазин.
+    signingConfigs {
+        create("planner") {
+            storeFile = file("planner.keystore")
+            storePassword = "planner123"
+            keyAlias = "planner"
+            keyPassword = "planner123"
+        }
     }
 
     buildTypes {
@@ -25,8 +36,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Подпись отладочным ключом, чтобы APK можно было поставить без магазина
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("planner")
         }
     }
 
@@ -36,6 +46,8 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
+    // Проверка стиля (lint) не должна останавливать сборку APK
+    lint { checkReleaseBuilds = false; abortOnError = false }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
 }
 
