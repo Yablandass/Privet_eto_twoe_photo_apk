@@ -91,7 +91,9 @@ data class PresetItemEntity(
     val hour: Int,
     val minute: Int,
     val notify: Boolean = true,
-    val timerSec: Int = 0
+    val timerSec: Int = 0,
+    val subPresetId: Long = 0,        // номер вложенного пресета (0 — обычная задача)
+    val durationMin: Int = 30         // сколько минут занимает (нужно в режиме «подряд»)
 )
 
 /** Применение пресета на конкретный день. Созданные задачи после этого живут сами по себе. */
@@ -117,9 +119,9 @@ interface PresetDao {
     @Query("DELETE FROM preset_item WHERE presetId = :id") suspend fun deleteItemsOf(id: Long)
     @Query("DELETE FROM preset WHERE id = :id") suspend fun deletePreset(id: Long)
     @Query("SELECT * FROM preset WHERE id = :id") suspend fun preset(id: Long): PresetEntity?
-    @Query("SELECT * FROM preset_item WHERE presetId = :id") suspend fun items(id: Long): List<PresetItemEntity>
+    @Query("SELECT * FROM preset_item WHERE presetId = :id ORDER BY id") suspend fun items(id: Long): List<PresetItemEntity>
     @Query("SELECT * FROM preset ORDER BY name") fun observePresets(): Flow<List<PresetEntity>>
-    @Query("SELECT * FROM preset_item") fun observeItems(): Flow<List<PresetItemEntity>>
+    @Query("SELECT * FROM preset_item ORDER BY id") fun observeItems(): Flow<List<PresetItemEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putRun(r: PresetRunEntity): Long
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putRunTask(t: RunTaskEntity)
@@ -252,12 +254,21 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
     }
 }
 
+/** 4→5: режим «подряд» у пресета, вложенные пресеты и длительность у задач пресета. */
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `preset` ADD COLUMN `sequential` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE `preset_item` ADD COLUMN `subPresetId` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE `preset_item` ADD COLUMN `durationMin` INTEGER NOT NULL DEFAULT 30")
+    }
+}
+
 @Database(
     entities = [
         TaskEntity::class, OccurrenceEntity::class, EventEntity::class,
         PresetEntity::class, PresetItemEntity::class, PresetRunEntity::class, RunTaskEntity::class
     ],
-    version = 4, exportSchema = false
+    version = 5, exportSchema = false
 )
 abstract class AppDb : RoomDatabase() {
     abstract fun tasks(): TaskDao
@@ -270,7 +281,7 @@ abstract class AppDb : RoomDatabase() {
             inst ?: Room.databaseBuilder(c.applicationContext, AppDb::class.java, "planner.db")
                 // Версия 1 была пустой заготовкой без данных, поэтому её можно пересоздать.
                 // С версии 2 любые изменения таблиц будут идти через миграции без потери задач.
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .fallbackToDestructiveMigrationFrom(1)
                 .build().also { inst = it }
         }
