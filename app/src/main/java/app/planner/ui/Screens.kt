@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.Role
+import app.planner.data.DEFAULT_SUBTITLE
 import app.planner.data.Settings
 import app.planner.notify.NotifTexts
 import androidx.compose.runtime.mutableStateOf
