@@ -63,7 +63,6 @@ fun rememberBgTime(animate: Boolean): State<Float> =
 
 @Composable
 fun ThemeBackground(theme: AppTheme, tState: State<Float>, modifier: Modifier = Modifier) {
-    val tState = rememberBgTime(animate)
     val dreamStars = remember { makeStars(70, 11, intArrayOf(3, 4, 5, 6)) }
     val skyStars = remember { makeStars(120, 23, intArrayOf(2, 4, 6)) }
     Canvas(modifier.fillMaxSize()) {
@@ -376,12 +375,16 @@ private fun DrawScope.starDream(t: Float, stars: List<Star>) {
 
 // ---------- 6. Ретро-бассейн: плитка, два лежака, бассейн с покачивающимся фламинго ----------
 
-private fun DrawScope.poly(c: Color, vararg p: Offset) {
+// vararg для Offset запрещён, поэтому отдельные варианты на 3, 4 и 5 точек
+private fun DrawScope.polyList(c: Color, p: List<Offset>) {
     val path = Path()
     p.forEachIndexed { i, o -> if (i == 0) path.moveTo(o.x, o.y) else path.lineTo(o.x, o.y) }
     path.close()
     drawPath(path, c)
 }
+private fun DrawScope.poly(c: Color, a: Offset, b: Offset, d: Offset) = polyList(c, listOf(a, b, d))
+private fun DrawScope.poly(c: Color, a: Offset, b: Offset, d: Offset, e: Offset) = polyList(c, listOf(a, b, d, e))
+private fun DrawScope.poly(c: Color, a: Offset, b: Offset, d: Offset, e: Offset, f: Offset) = polyList(c, listOf(a, b, d, e, f))
 
 private fun DrawScope.retroPool(t: Float) {
     val w = size.width; val h = size.height
