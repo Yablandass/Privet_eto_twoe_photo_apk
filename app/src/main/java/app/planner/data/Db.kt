@@ -324,6 +324,173 @@ interface NoteDao {
     @Query("SELECT * FROM note_folder ORDER BY name") fun observeFolders(): Flow<List<NoteFolderEntity>>
 }
 
+/** Магазин. Отделы внутри магазина появятся в шаге «Закупки». */
+@Entity(tableName = "store")
+data class StoreEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String
+)
+
+/** Продукт из личного каталога. Цена в копейках (0 — не указана), storeId = 0 — без магазина. */
+@Entity(tableName = "product")
+data class ProductEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val priceKop: Long = 0,
+    val storeId: Long = 0,
+    val category: String = "",
+    val favorite: Boolean = false,
+    val qty: Double = 1.0,            // сколько купить
+    val unit: String = "",            // «шт», «кг», «л» — по желанию
+    val updatedAt: Long = 0
+)
+
+/** Одна запись истории цены: товар, магазин, цена и дата. Пишется только при ручном изменении цены. */
+@Entity(tableName = "price_point")
+data class PricePointEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val productId: Long,
+    val storeId: Long,
+    val priceKop: Long,
+    val atMillis: Long
+)
+
+@Dao
+interface ProductDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(p: ProductEntity): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putStore(s: StoreEntity): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putPoint(p: PricePointEntity): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putPoints(p: List<PricePointEntity>)
+    @Query("SELECT * FROM product WHERE id = :id") suspend fun product(id: Long): ProductEntity?
+    @Query("SELECT * FROM store WHERE id = :id") suspend fun store(id: Long): StoreEntity?
+    @Query("SELECT * FROM price_point WHERE productId = :id ORDER BY atMillis, id") suspend fun pointsOf(id: Long): List<PricePointEntity>
+    @Query("DELETE FROM product WHERE id = :id") suspend fun delete(id: Long)
+    @Query("DELETE FROM price_point WHERE productId = :id") suspend fun deletePointsOf(id: Long)
+    @Query("DELETE FROM store WHERE id = :id") suspend fun deleteStore(id: Long)
+    @Query("SELECT id FROM product WHERE storeId = :id") suspend fun idsInStore(id: Long): List<Long>
+    @Query("UPDATE product SET storeId = :store WHERE id IN (:ids)") suspend fun setStore(ids: List<Long>, store: Long)
+    @Query("SELECT * FROM product ORDER BY favorite DESC, name COLLATE NOCASE") fun observeProducts(): Flow<List<ProductEntity>>
+    @Query("SELECT * FROM store ORDER BY name COLLATE NOCASE") fun observeStores(): Flow<List<StoreEntity>>
+    @Query("SELECT * FROM price_point ORDER BY atMillis, id") fun observePoints(): Flow<List<PricePointEntity>>
+}
+
+/** Список (чек-лист) в разделе заметок. */
+@Entity(tableName = "check_list")
+data class CheckListEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val description: String = "",
+    val updatedAt: Long = 0
+)
+
+/** Пункт списка. state: 0 обычный, 1 выполнен, 2 отменён (не удаляется, можно вернуть). */
+@Entity(tableName = "check_item")
+data class CheckItemEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val listId: Long,
+    val text: String,
+    val state: Int = 0,
+    val position: Int = 0,
+    val updatedAt: Long = 0
+)
+
+object ItemState { const val NORMAL = 0; const val DONE = 1; const val CANCELLED = 2 }
+
+@Dao
+interface CheckListDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putList(l: CheckListEntity): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putItem(i: CheckItemEntity): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putItems(i: List<CheckItemEntity>)
+    @Query("SELECT * FROM check_list ORDER BY updatedAt DESC") fun observeLists(): Flow<List<CheckListEntity>>
+    @Query("SELECT * FROM check_item ORDER BY listId, position, id") fun observeItems(): Flow<List<CheckItemEntity>>
+    @Query("SELECT * FROM check_list WHERE id = :id") suspend fun list(id: Long): CheckListEntity?
+    @Query("SELECT * FROM check_item WHERE listId = :id ORDER BY position, id") suspend fun itemsOf(id: Long): List<CheckItemEntity>
+    @Query("SELECT COALESCE(MAX(position), -1) FROM check_item WHERE listId = :id") suspend fun maxPos(id: Long): Int
+    @Query("UPDATE check_item SET state = :state, updatedAt = :at WHERE id = :id") suspend fun setState(id: Long, state: Int, at: Long)
+    @Query("DELETE FROM check_list WHERE id = :id") suspend fun deleteList(id: Long)
+    @Query("DELETE FROM check_item WHERE listId = :id") suspend fun deleteItemsOf(id: Long)
+    @Query("DELETE FROM check_item WHERE id = :id") suspend fun deleteItem(id: Long)
+    @Query("UPDATE check_item SET state = 0, updatedAt = :at WHERE listId = :id AND state IN (:states)") suspend fun resetStates(id: Long, states: List<Int>, at: Long)
+    @Query("SELECT * FROM check_item WHERE listId = :id AND state IN (1, 2)") suspend fun markedOf(id: Long): List<CheckItemEntity>
+}
+
+/** Закупка: список покупок в магазин. */
+@Entity(tableName = "shop_list")
+data class ShopListEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val storeId: Long = 0,
+    val createdAt: Long = 0
+)
+
+/** Позиция закупки. department — отдел магазина текстом («Молочное»), пусто — без отдела. Цена в копейках за всё количество не считается: priceKop — за единицу. */
+@Entity(tableName = "shop_item")
+data class ShopItemEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val listId: Long,
+    val name: String,
+    val productId: Long = 0,
+    val qty: Double = 1.0,
+    val unit: String = "",
+    val priceKop: Long = 0,
+    val department: String = "",
+    val checked: Boolean = false,
+    val position: Int = 0
+)
+
+@Dao
+interface ShopDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putList(l: ShopListEntity): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putItem(i: ShopItemEntity): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putItems(i: List<ShopItemEntity>)
+    @Query("SELECT * FROM shop_list ORDER BY createdAt DESC") fun observeLists(): Flow<List<ShopListEntity>>
+    @Query("SELECT * FROM shop_item ORDER BY listId, position, id") fun observeItems(): Flow<List<ShopItemEntity>>
+    @Query("SELECT * FROM shop_list WHERE id = :id") suspend fun list(id: Long): ShopListEntity?
+    @Query("SELECT * FROM shop_item WHERE listId = :id ORDER BY position, id") suspend fun itemsOf(id: Long): List<ShopItemEntity>
+    @Query("SELECT COALESCE(MAX(position), -1) FROM shop_item WHERE listId = :id") suspend fun maxPos(id: Long): Int
+    @Query("DELETE FROM shop_list WHERE id = :id") suspend fun deleteList(id: Long)
+    @Query("DELETE FROM shop_item WHERE listId = :id") suspend fun deleteItemsOf(id: Long)
+    @Query("DELETE FROM shop_item WHERE id = :id") suspend fun deleteItem(id: Long)
+}
+
+/** 11→12: закупки. */
+val MIGRATION_11_12 = object : Migration(11, 12) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS `shop_list` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `storeId` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL)")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `shop_item` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `listId` INTEGER NOT NULL, " +
+                "`name` TEXT NOT NULL, `productId` INTEGER NOT NULL, `qty` REAL NOT NULL, `unit` TEXT NOT NULL, " +
+                "`priceKop` INTEGER NOT NULL, `department` TEXT NOT NULL, `checked` INTEGER NOT NULL, `position` INTEGER NOT NULL)"
+        )
+    }
+}
+
+/** 10→11: списки. */
+val MIGRATION_10_11 = object : Migration(10, 11) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS `check_list` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `description` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `check_item` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `listId` INTEGER NOT NULL, `text` TEXT NOT NULL, `state` INTEGER NOT NULL, `position` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL)")
+    }
+}
+
+/** 9→10: каталог продуктов, магазины, история цен. */
+val MIGRATION_9_10 = object : Migration(9, 10) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS `store` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL)")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `product` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `priceKop` INTEGER NOT NULL, " +
+                "`storeId` INTEGER NOT NULL, `category` TEXT NOT NULL, `favorite` INTEGER NOT NULL, " +
+                "`qty` REAL NOT NULL, `unit` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL)"
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `price_point` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `productId` INTEGER NOT NULL, " +
+                "`storeId` INTEGER NOT NULL, `priceKop` INTEGER NOT NULL, `atMillis` INTEGER NOT NULL)"
+        )
+    }
+}
+
 /** 8→9: мелодия будильника. */
 val MIGRATION_8_9 = object : Migration(8, 9) {
     override fun migrate(db: SupportSQLiteDatabase) {
@@ -390,15 +557,21 @@ val MIGRATION_4_5 = object : Migration(4, 5) {
     entities = [
         TaskEntity::class, OccurrenceEntity::class, EventEntity::class,
         PresetEntity::class, PresetItemEntity::class, PresetRunEntity::class, RunTaskEntity::class,
-        NoteEntity::class, NoteFolderEntity::class, MediaEntity::class
+        NoteEntity::class, NoteFolderEntity::class, MediaEntity::class,
+        StoreEntity::class, ProductEntity::class, PricePointEntity::class,
+        CheckListEntity::class, CheckItemEntity::class,
+        ShopListEntity::class, ShopItemEntity::class
     ],
-    version = 9, exportSchema = false
+    version = 12, exportSchema = false
 )
 abstract class AppDb : RoomDatabase() {
     abstract fun tasks(): TaskDao
     abstract fun events(): EventDao
     abstract fun presets(): PresetDao
     abstract fun notes(): NoteDao
+    abstract fun products(): ProductDao
+    abstract fun lists(): CheckListDao
+    abstract fun shop(): ShopDao
 
     companion object {
         @Volatile private var inst: AppDb? = null
@@ -406,7 +579,7 @@ abstract class AppDb : RoomDatabase() {
             inst ?: Room.databaseBuilder(c.applicationContext, AppDb::class.java, "planner.db")
                 // Версия 1 была пустой заготовкой без данных, поэтому её можно пересоздать.
                 // С версии 2 любые изменения таблиц будут идти через миграции без потери задач.
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
                 .fallbackToDestructiveMigrationFrom(1)
                 .build().also { inst = it }
         }

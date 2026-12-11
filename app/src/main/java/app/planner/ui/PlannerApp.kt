@@ -11,7 +11,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import app.planner.AppViewModel
 
-private val READY = setOf("tasks", "alarms", "timer", "calc", "calendar", "notes")
+private val READY = setOf("tasks", "alarms", "timer", "calc", "calendar", "notes", "products")
 
 @Composable
 fun PlannerApp(vm: AppViewModel) {
@@ -36,8 +36,11 @@ fun PlannerApp(vm: AppViewModel) {
                 composable("presets") { PresetsScreen(vm, { nav.popBackStack() }, goHome) }
                 composable("alarms") { TasksScreen(true, vm, { nav.popBackStack() }, goHome) }
                 composable("calendar") { CalendarScreen(vm, { nav.popBackStack() }, goHome) }
-                composable("notes") { NotesScreen(vm, { nav.popBackStack() }, goHome) }
+                composable("notes") { NotesScreen(vm, { nav.popBackStack() }, goHome, { nav.navigate("lists") }) }
                 composable("timer") { TimerScreen({ nav.popBackStack() }, goHome) }
+                composable("products") { ProductsScreen(vm, { nav.popBackStack() }, goHome, { nav.navigate("shopping") }) }
+                composable("lists") { ListsScreen(vm, { nav.popBackStack() }, goHome) }
+                composable("shopping") { ShoppingScreen(vm, { nav.popBackStack() }, goHome) }
                 composable("calc") { CalcScreen({ nav.popBackStack() }, goHome) }
                 // Остальные пока заглушки с честной подписью
                 MODULES.filter { it.route !in READY }.forEach { m ->

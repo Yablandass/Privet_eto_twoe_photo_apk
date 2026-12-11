@@ -91,7 +91,7 @@ private fun flatten(folders: List<NoteFolderEntity>, parent: Long = 0L, depth: I
 
 /** Заметки: папки как в проводнике, закрепление, цвет, поиск, форматирование, фото и видео. */
 @Composable
-fun NotesScreen(app: AppViewModel, onBack: () -> Unit, onHome: () -> Unit) {
+fun NotesScreen(app: AppViewModel, onBack: () -> Unit, onHome: () -> Unit, onLists: () -> Unit = {}) {
     val c = LocalPanel.current
     val ctx = LocalContext.current.applicationContext
     val repo = remember { NoteRepo(ctx) }
@@ -253,6 +253,7 @@ fun NotesScreen(app: AppViewModel, onBack: () -> Unit, onHome: () -> Unit) {
                     Text("+ Папка", color = c.accent)
                 }
             }
+            TextButton(onClick = onLists) { Text("☑ Списки", color = c.accent) }
             TextButton(onClick = { exportAsk = shown.map { pack(it) } }, enabled = shown.isNotEmpty()) {
                 Text("Экспорт (${shown.size})", color = c.accent)
             }
