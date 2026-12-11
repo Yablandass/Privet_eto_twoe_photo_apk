@@ -80,7 +80,8 @@ fun HomeScreen(theme: AppTheme, animate: Boolean, onOpen: (String) -> Unit, onSe
     val c = LocalPanel.current
     val hello = remember { greeting() }
     Box(Modifier.fillMaxSize()) {
-        ThemeBackground(theme, animate)   // анимированный фон; сам рисуется кодом
+        val bgTime = rememberBgTime(animate)
+        ThemeBackground(theme, bgTime)   // анимированный фон; сам рисуется кодом
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp)) {
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f)) {
@@ -97,7 +98,7 @@ fun HomeScreen(theme: AppTheme, animate: Boolean, onOpen: (String) -> Unit, onSe
             ) {
                 HOME_ROUTES.mapNotNull { r -> MODULES.firstOrNull { it.route == r } }.chunked(3).forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        row.forEach { m -> Tile(tileTitle(m, c), m.icon, { onOpen(m.route) }, Modifier.weight(1f)) }
+                        row.forEach { m -> Tile(tileTitle(m, c), m.icon, { onOpen(m.route) }, Modifier.weight(1f), water = bgTime) }
                     }
                     Spacer(Modifier.height(12.dp))
                 }
@@ -111,7 +112,7 @@ fun HomeScreen(theme: AppTheme, animate: Boolean, onOpen: (String) -> Unit, onSe
 @Composable
 fun AllScreen(theme: AppTheme, onOpen: (String) -> Unit, onBack: () -> Unit, onHome: () -> Unit) {
     Box(Modifier.fillMaxSize()) {
-        ThemeBackground(theme, false)
+        ThemeBackground(theme, rememberBgTime(false))
         Column(Modifier.fillMaxSize()) {
             TopBar("Все разделы", onBack, onHome)
             Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp).navigationBarsPadding()) {

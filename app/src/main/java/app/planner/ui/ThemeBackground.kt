@@ -3,10 +3,16 @@ package app.planner.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -47,22 +53,21 @@ private fun makeStars(n: Int, seed: Int, ks: IntArray): List<Star> {
     return List(n) { Star(r.nextFloat(), r.nextFloat(), 0.5f + r.nextFloat(), ks[r.nextInt(ks.size)], r.nextFloat()) }
 }
 
+/** Время фона 0..1 по кругу за минуту. Без анимации стоит на нуле (неподвижная картинка). */
 @Composable
-fun ThemeBackground(theme: AppTheme, animate: Boolean, modifier: Modifier = Modifier) {
-    // Время считаем сами по кадрам, а не через системные анимации Compose: у них масштаб скорости зависит от
-    // настроек телефона (в режиме энергосбережения он бывает 0), и после выключения режима они могли не оживать.
-    val tState = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(animate) {
-        if (!animate) { tState.floatValue = 0f; return@LaunchedEffect }
-        val start = withFrameNanos { it }
-        while (true) {
-            withFrameNanos { now -> tState.floatValue = ((now - start) / 1_000_000L % PERIOD_MS).toFloat() / PERIOD_MS }
-        }
-    }
+fun rememberBgTime(animate: Boolean): State<Float> =
+    if (animate) {
+        val inf = rememberInfiniteTransition(label = "bg")
+        inf.animateFloat(0f, 1f, infiniteRepeatable(tween(PERIOD_MS, easing = LinearEasing)), label = "t")
+    } else remember { mutableStateOf(0f) }
+
+@Composable
+fun ThemeBackground(theme: AppTheme, tState: State<Float>, modifier: Modifier = Modifier) {
+    val tState = rememberBgTime(animate)
     val dreamStars = remember { makeStars(70, 11, intArrayOf(3, 4, 5, 6)) }
     val skyStars = remember { makeStars(120, 23, intArrayOf(2, 4, 6)) }
     Canvas(modifier.fillMaxSize()) {
-        val t = tState.floatValue   // читаем тут, чтобы перерисовывался только фон
+        val t = tState.value   // читаем тут, чтобы перерисовывался только фон
         when (theme) {
             AppTheme.FRUTIGER -> frutiger(t)
             AppTheme.CYAN_ORANGE -> cyanOrange(t)
@@ -322,126 +327,165 @@ private fun DrawScope.succulent(t: Float) {
     }
 }
 
-// ---------- 5. Звёздная мечта: закатное небо, оранжевые облака и звёзды справа налево ----------
+// ---------- 5. Звёздная мечта: густые тёмно-оранжевые облака качаются, посередине небо, звёзды плывут очень медленно ----------
 
-/** Облако: несколько круглых «шапок» с плоским низом. */
-private fun DrawScope.cloud(x: Float, y: Float, s: Float, col: Color, alpha: Float) {
-    val bumps = arrayOf(
-        floatArrayOf(-0.9f, 0.10f, 0.55f), floatArrayOf(-0.4f, -0.12f, 0.75f), floatArrayOf(0.25f, -0.05f, 0.85f),
-        floatArrayOf(0.85f, 0.12f, 0.55f)
-    )
-    for (b in bumps) {
-        val c = Offset(x + b[0] * s, y + b[1] * s); val r = b[2] * s
-        drawCircle(brush = Brush.radialGradient(
-            listOf(Color(0xFFFFD2A8).copy(alpha = alpha), col.copy(alpha = alpha * 0.85f), col.copy(alpha = 0f)),
-            center = Offset(c.x, c.y - r * 0.25f), radius = r * 1.15f), radius = r * 1.15f, center = c)
+/** Ряд облачных «шапок», плотно налезающих друг на друга. Ряд медленно плывёт и качается. */
+private fun DrawScope.cloudRow(yFrac: Float, r: Float, t: Float, dir: Int, k: Int, base: Color, light: Color) {
+    val w = size.width; val h = size.height
+    val n = 9
+    for (i in 0 until n) {
+        // за минуту ряд сдвигается ровно на три «шага», поэтому круг времени замыкается без скачка
+        val u = frac((i + 3f * dir * t) / n)
+        val x = (u * 1.4f - 0.2f) * w + px(12f) * ph(t, 2, i * 0.17f + k * 0.1f)
+        val y = h * yFrac + px(((i * 37 + k * 11) % 5 - 2) * 5f) + px(6f) * ph(t, 3, i * 0.31f + k * 0.2f)
+        val rr = r * (0.85f + 0.3f * ((i + k) % 3) / 2f)
+        drawCircle(base, rr, Offset(x, y))
+        drawCircle(light.copy(alpha = 0.55f), rr * 0.7f, Offset(x - rr * 0.12f, y - rr * 0.22f))
     }
 }
 
 private fun DrawScope.starDream(t: Float, stars: List<Star>) {
     val w = size.width; val h = size.height
-    // закат: тёмно-тёплый верх, оранжевая середина, персиковый низ
+    // тёмное закатное небо: посередине кусок тёмно-оранжевого неба
     drawRect(brush = Brush.verticalGradient(
-        0f to Color(0xFF3B1F3A), 0.35f to Color(0xFFB8452A), 0.65f to Color(0xFFF08A3C), 1f to Color(0xFFFFC9A0)))
-    // облака двух слоёв: дальние медленнее и бледнее, ближние быстрее
-    val cy = floatArrayOf(0.14f, 0.30f, 0.46f, 0.62f, 0.78f, 0.90f)
-    val cx = floatArrayOf(0.15f, 0.60f, 0.85f, 0.30f, 0.70f, 0.45f)
-    for (i in cy.indices) {
-        val near = i % 2 == 1
-        val x = (frac(cx[i] - (if (near) 2 else 1) * t) * 1.7f - 0.35f) * w
-        val col = if (near) Color(0xFFFF9A4A) else Color(0xFFE5703A)
-        cloud(x, h * cy[i], w * (if (near) 0.20f else 0.15f), col, if (near) 0.75f else 0.5f)
-    }
-    // звёзды: ссыпаются с правого края и плывут налево
+        0f to Color(0xFF1B0E1A), 0.30f to Color(0xFF4A1A12), 0.42f to Color(0xFF9C3D10),
+        0.56f to Color(0xFF5A1E10), 1f to Color(0xFF2A1210)))
+    // звёзды в просвете неба, очень медленно справа налево
     for (s in stars) {
-        val f = frac(s.x + s.k * t)
+        val f = frac(s.x + t)
         val x = w * (1.05f - f * 1.1f)
-        val y = h * (0.04f + s.y * 0.40f) + (1f - f) * h * 0.18f + px(6f) * ph(t, 6, s.p)
-        val tw = 0.65f + 0.35f * ph(t, 10, s.p)
+        val y = h * (0.30f + 0.26f * s.y) + px(4f) * ph(t, 2, s.p)
+        val tw = 0.7f + 0.3f * ph(t, 4, s.p)
         val r = px(2.2f) * s.s
-        drawCircle(brush = Brush.radialGradient(listOf(Color(0xFFFFB05A).copy(alpha = 0.7f * tw), Color.Transparent),
+        drawCircle(brush = Brush.radialGradient(listOf(Color(0xFFFFB05A).copy(alpha = 0.6f * tw), Color.Transparent),
             center = Offset(x, y), radius = r * 4.5f), radius = r * 4.5f, center = Offset(x, y))
         drawCircle(Color(0xFFFFF1D6).copy(alpha = tw), r * 0.7f, Offset(x, y))
     }
+    // верхний облачный пояс (дальние ряды темнее)
+    cloudRow(0.02f, w * 0.20f, t, 1, 0, Color(0xFF4A1C12), Color(0xFF6A2A16))
+    cloudRow(0.09f, w * 0.19f, t, -1, 1, Color(0xFF5A2314), Color(0xFF7E3418))
+    cloudRow(0.16f, w * 0.18f, t, 1, 2, Color(0xFF6E2C14), Color(0xFF93421C))
+    cloudRow(0.23f, w * 0.17f, t, -1, 3, Color(0xFF86361A), Color(0xFFAD5222))
+    // нижний облачный пояс (ближе — светлее)
+    cloudRow(0.62f, w * 0.20f, t, -1, 4, Color(0xFF6A2A14), Color(0xFF8E4018))
+    cloudRow(0.70f, w * 0.21f, t, 1, 5, Color(0xFF7E3418), Color(0xFFA64F20))
+    cloudRow(0.78f, w * 0.22f, t, -1, 6, Color(0xFF944220), Color(0xFFBE6228))
+    cloudRow(0.86f, w * 0.23f, t, 1, 7, Color(0xFFA8501F), Color(0xFFD0742E))
+    cloudRow(0.95f, w * 0.24f, t, -1, 8, Color(0xFFB8602A), Color(0xFFDE8A3C))
 }
 
-// ---------- 6. Ретро-бассейн: круг качается на воде ----------
+// ---------- 6. Ретро-бассейн: плитка, два лежака, бассейн с покачивающимся фламинго ----------
+
+private fun DrawScope.poly(c: Color, vararg p: Offset) {
+    val path = Path()
+    p.forEachIndexed { i, o -> if (i == 0) path.moveTo(o.x, o.y) else path.lineTo(o.x, o.y) }
+    path.close()
+    drawPath(path, c)
+}
 
 private fun DrawScope.retroPool(t: Float) {
     val w = size.width; val h = size.height
+    val sx = w / 941f; val sy = h / 1672f      // рисуем в координатах картинки-образца 941×1672
+    fun P(x: Float, y: Float) = Offset(x * sx, y * sy)
+    fun oval(c: Color, cx: Float, cy: Float, rx: Float, ry: Float) = drawOval(c, P(cx - rx, cy - ry), Size(rx * 2 * sx, ry * 2 * sy))
+
+    // стена и пол
+    drawRect(brush = Brush.verticalGradient(0f to Color(0xFF0B3250), 0.25f to Color(0xFF0F4A66), 1f to Color(0xFF0F4A66)),
+        size = Size(w, 430f * sy))
     drawRect(brush = Brush.verticalGradient(
-        0f to Color(0xFF0A2547), 0.35f to Color(0xFF0F4A78), 0.7f to Color(0xFF12708F), 1f to Color(0xFF1AA3B5)))
-    // розово-фиолетовая волна сверху
-    val wave = Path().apply {
-        moveTo(w * 0.45f, 0f)
-        cubicTo(w * (0.35f + 0.03f * ph(t, 4)), h * 0.10f, w * 0.80f, h * (0.12f + 0.01f * ph(t, 5)), w, h * 0.22f)
-        lineTo(w, 0f); close()
+        listOf(Color(0xFF176E89), Color(0xFF1E8EA0), Color(0xFF2AA9B3)), startY = 430f * sy, endY = h),
+        topLeft = P(0f, 430f), size = Size(w, h - 430f * sy))
+    // плитка пола: линии сходятся к точке на горизонте
+    val grid = Color.White.copy(alpha = 0.12f)
+    for (k in 0..16) { val y = 430f + k * k * 4.6f + k * 14f; drawLine(grid, P(0f, y), P(941f, y), px(1.2f)) }
+    for (x0 in -1600..2500 step 230) drawLine(grid, P(470f, 380f), P(x0.toFloat(), 1672f), px(1.2f))
+
+    // потолочные светильники и конусы света
+    fun lamp(x: Float, y: Float, depth: Float, half: Float) {
+        val cone = Path().apply { moveTo(x * sx, (y + 14f) * sy); lineTo((x - half) * sx, (y + depth) * sy); lineTo((x + half) * sx, (y + depth) * sy); close() }
+        drawPath(cone, Brush.verticalGradient(listOf(Color(0xFFF2D88A).copy(alpha = 0.42f), Color.Transparent), startY = y * sy, endY = (y + depth) * sy))
+        poly(Color(0xFF0A2438), P(x - 28f, y - 20f), P(x + 28f, y - 20f), P(x + 22f, y + 8f), P(x - 22f, y + 8f))
+        poly(Color(0xFFF2D88A), P(x - 20f, y + 8f), P(x + 20f, y + 8f), P(x + 16f, y + 14f), P(x - 16f, y + 14f))
     }
-    drawPath(wave, Brush.linearGradient(listOf(Color(0xFFD455C8).copy(alpha = 0.6f), Color(0xFF7A3DD6).copy(alpha = 0.6f)),
-        start = Offset(w * 0.4f, 0f), end = Offset(w, h * 0.2f)))
-    // волны воды
-    for (j in 0 until 6) {
-        val base = h * (0.26f + 0.13f * j)
-        val amp = px(7f)
-        val p = Path()
-        var x = 0f
-        p.moveTo(0f, base)
-        while (x <= w) {
-            p.lineTo(x, base + amp * sin(TAU * (x / (w * 0.7f) + 3 * t + j * 0.17f)))
-            x += px(10f)
+    lamp(385f, 20f, 190f, 80f); lamp(495f, 275f, 130f, 80f); lamp(850f, 275f, 130f, 80f)
+
+    // лежаки
+    val chair = Color(0xFF9FBBDE); val chairDark = Color(0xFF7B9AC8); val slat = Color(0xFF5E7CA8)
+    poly(chairDark, P(95f, 452f), P(178f, 438f), P(300f, 478f), P(292f, 500f), P(110f, 470f))
+    poly(chair, P(38f, 322f), P(130f, 310f), P(178f, 438f), P(88f, 452f))
+    for (i in 1..3) drawLine(slat, P(52f + i * 6f, 332f + i * 28f), P(132f + i * 14f, 320f + i * 28f), px(3f))
+    drawLine(slat, P(110f, 470f), P(112f, 528f), px(6f)); drawLine(slat, P(285f, 496f), P(287f, 530f), px(6f))
+    poly(chairDark, P(-20f, 520f), P(92f, 500f), P(192f, 528f), P(190f, 556f), P(-20f, 585f))
+    poly(chair, P(-20f, 360f), P(26f, 366f), P(92f, 500f), P(-20f, 522f))
+    for (i in 1..3) drawLine(slat, P(-10f, 380f + i * 34f), P(40f + i * 14f, 392f + i * 30f), px(3f))
+    drawLine(slat, P(150f, 540f), P(152f, 585f), px(6f))
+
+    // столик с напитком
+    drawLine(Color(0xFF6E8DBA), P(250f, 405f), P(250f, 445f), px(6f))
+    oval(Color(0xFF8FB2DB), 250f, 405f, 48f, 9f)
+    drawRect(Color(0xFF54B8E8).copy(alpha = 0.9f), P(235f, 350f), Size(33f * sx, 54f * sy))
+    drawLine(Color(0xFFFFA24D), P(256f, 352f), P(270f, 326f), px(4f))
+
+    // растение в горшке, листья чуть качаются
+    val base = P(365f, 392f)
+    for ((ang, leaf) in listOf(-42f to Color(0xFF1F6B63), -16f to Color(0xFF2A7F72), 10f to Color(0xFF1F6B63), 36f to Color(0xFF2A7F72), 0f to Color(0xFF256F66))) {
+        rotate(ang + 3f * ph(t, 5, ang / 90f), base) {
+            drawOval(leaf, Offset(base.x - 20f * sx, base.y - 120f * sy), Size(40f * sx, 125f * sy))
         }
-        drawPath(p, Color.White.copy(alpha = 0.12f), style = Stroke(px(2f)))
     }
-    // надувной малиновый фламинго
-    val cx = w * 0.70f + w * 0.01f * ph(t, 3)
-    val cy = h * 0.225f + px(8f) * ph(t, 6)
-    val c = Offset(cx, cy)
-    val ringR = w * 0.27f
-    drawOval(Color.Black.copy(alpha = 0.18f), Offset(cx - ringR, cy + w * 0.10f), Size(ringR * 2f, w * 0.09f))
-    rotate(ph(t, 4, 0.1f) * 5f, c) {
-        val rasp = Color(0xFFD81B60); val raspDark = Color(0xFF9C1450); val raspLight = Color(0xFFFF5C93)
-        val ringTL = Offset(cx - ringR, cy - w * 0.12f)
-        val ringSize = Size(ringR * 2f, w * 0.24f)
-        // хвостик справа
-        val tail = Path().apply {
-            moveTo(cx + ringR * 0.85f, cy - w * 0.02f)
-            quadraticBezierTo(cx + ringR * 1.25f, cy - w * 0.10f, cx + ringR * 1.15f, cy + w * 0.03f)
-            close()
+    poly(Color(0xFF7CA3D9), P(335f, 385f), P(397f, 385f), P(386f, 432f), P(346f, 432f))
+
+    // бассейн: борт со стенкой, вода
+    oval(Color(0xFF1D6A86), 715f, 600f, 345f, 190f)          // стенка борта (нижняя часть)
+    oval(Color(0xFF3F9AAE), 715f, 555f, 345f, 190f)          // верх борта
+    oval(Color(0xFF2B7F96), 722f, 552f, 305f, 160f)          // внутренняя кромка
+    val waterRect = Rect(P(722f - 292f, 548f - 150f), Size(584f * sx, 300f * sy))
+    val waterPath = Path().apply { addOval(waterRect) }
+    clipPath(waterPath) {
+        drawRect(Brush.verticalGradient(listOf(Color(0xFF2698B8), Color(0xFF0F5F86)), startY = waterRect.top, endY = waterRect.bottom), waterRect.topLeft, waterRect.size)
+        // качающиеся волны
+        for (j in 0 until 6) {
+            val yy = 430f + j * 50f
+            val path = Path()
+            var first = true
+            var xx = 430f
+            while (xx <= 1020f) {
+                val yv = yy + 9f * kotlin.math.sin(TAU * ((xx - 430f) / 150f + (if (j % 2 == 0) 6 else -6) * t + j * 0.2f))
+                if (first) { path.moveTo(xx * sx, yv * sy); first = false } else path.lineTo(xx * sx, yv * sy)
+                xx += 12f
+            }
+            drawPath(path, Color.White.copy(alpha = 0.22f), style = Stroke(px(2.2f), cap = StrokeCap.Round))
         }
-        drawPath(tail, rasp)
-        // шея: изгиб вверх от левой части круга
-        val neck = Path().apply {
-            moveTo(cx - ringR * 0.75f, cy - w * 0.03f)
-            cubicTo(cx - ringR * 1.25f, cy - w * 0.12f, cx - ringR * 0.45f, cy - w * 0.20f, cx - ringR * 0.80f, cy - w * 0.31f)
+    }
+
+    // фламинго качается на воде
+    val bob = 7f * ph(t, 6) * sy
+    val tilt = 2.5f * ph(t, 6, 0.2f)
+    oval(Color(0xFFE24E9E).copy(alpha = 0.22f), 800f, 590f - 3f * ph(t, 6), 125f, 26f)     // отражение
+    translate(0f, bob) {
+        rotate(tilt, P(800f, 520f)) {
+            // крыло и хвост
+            poly(Color(0xFFF28CC3), P(870f, 470f), P(930f, 500f), P(880f, 545f))
+            // шея и голова
+            val neck = Path().apply {
+                moveTo(705f * sx, 480f * sy)
+                cubicTo(655f * sx, 440f * sy, 745f * sx, 420f * sy, 705f * sx, 360f * sy)
+            }
+            drawPath(neck, Color(0xFFB63A82), style = Stroke(46f * sx, cap = StrokeCap.Round))
+            drawPath(neck, Color(0xFFE5509F), style = Stroke(38f * sx, cap = StrokeCap.Round))
+            // тело-круг
+            oval(Color(0xFFB63A82), 800f, 532f, 135f, 62f)
+            oval(Color(0xFFE5509F), 800f, 516f, 135f, 62f)
+            oval(Color(0xFFF58DC4).copy(alpha = 0.55f), 775f, 495f, 70f, 14f)               // блик
+            oval(Color(0xFF8A2A6A), 795f, 506f, 58f, 22f)                                    // дырка круга
+            oval(Color(0xFFB63A82), 795f, 509f, 50f, 17f)
+            // голова, клюв, глаз
+            drawCircle(Color(0xFFE5509F), 42f * sx, P(708f, 350f))
+            poly(Color(0xFFD8D4F0), P(690f, 330f), P(650f, 352f), P(652f, 408f), P(682f, 372f))
+            poly(Color(0xFF1A1030), P(652f, 380f), P(652f, 408f), P(668f, 392f))
+            drawCircle(Color.White, 10f * sx, P(716f, 343f))
+            drawCircle(Color(0xFF1A1030), 5.5f * sx, P(718f, 344f))
         }
-        drawPath(neck, raspDark, style = Stroke(w * 0.062f, cap = StrokeCap.Round))
-        drawPath(neck, rasp, style = Stroke(w * 0.048f, cap = StrokeCap.Round))
-        // сам круг
-        drawOval(Brush.linearGradient(listOf(raspLight, rasp, raspDark),
-            start = Offset(cx - ringR, cy - w * 0.1f), end = Offset(cx + ringR, cy + w * 0.12f)),
-            ringTL, ringSize, style = Stroke(w * 0.095f))
-        drawOval(Color.White.copy(alpha = 0.35f), Offset(ringTL.x + w * 0.01f, ringTL.y - w * 0.012f),
-            ringSize, style = Stroke(w * 0.014f))
-        // голова и клюв
-        val head = Offset(cx - ringR * 0.80f, cy - w * 0.32f)
-        drawCircle(rasp, w * 0.05f, head)
-        val beak = Path().apply {
-            moveTo(head.x - w * 0.035f, head.y + w * 0.005f)
-            lineTo(head.x - w * 0.115f, head.y + w * 0.035f)
-            lineTo(head.x - w * 0.03f, head.y + w * 0.03f)
-            close()
-        }
-        drawPath(beak, Color(0xFFFFB3C7))
-        drawPath(beak, Color(0xFF3A1020), style = Stroke(px(1f)))
-        // глаза смотрят в разные стороны
-        val eyeR = w * 0.022f; val pupilR = w * 0.010f
-        val e1 = Offset(head.x - w * 0.012f, head.y - w * 0.016f)
-        val e2 = Offset(head.x + w * 0.026f, head.y - w * 0.012f)
-        drawCircle(Color.White, eyeR, e1); drawCircle(Color.White, eyeR, e2)
-        drawCircle(Color(0xFF3A1020), eyeR, e1, style = Stroke(px(0.8f))); drawCircle(Color(0xFF3A1020), eyeR, e2, style = Stroke(px(0.8f)))
-        val look = eyeR - pupilR - px(0.5f)
-        drawCircle(Color.Black, pupilR, Offset(e1.x - look * 0.8f, e1.y - look * 0.6f))   // левый смотрит вверх-влево
-        drawCircle(Color.Black, pupilR, Offset(e2.x + look * 0.7f, e2.y + look * 0.7f))   // правый — вниз-вправо
     }
 }
 

@@ -10,7 +10,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -29,7 +31,7 @@ import androidx.compose.ui.unit.sp
  * а подпись — настоящий текст.
  */
 @Composable
-fun Tile(title: String, icon: TileIcon, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun Tile(title: String, icon: TileIcon, onClick: () -> Unit, modifier: Modifier = Modifier, water: State<Float>? = null) {
     val c = LocalPanel.current
     val shape = RoundedCornerShape(26.dp)
     val top = if (c.dark) 0.20f else 0.38f
@@ -39,6 +41,7 @@ fun Tile(title: String, icon: TileIcon, onClick: () -> Unit, modifier: Modifier 
             .aspectRatio(0.98f)
             .clip(shape)
             .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = top), Color.White.copy(alpha = bottom))))
+            .drawBehind { if (c.tileWater && water != null) drawTileWater(water.value, title.hashCode() and 7) }
             .border(1.2.dp, Color.White.copy(alpha = 0.40f), shape)
             .clickable(onClick = onClick)
             .padding(6.dp),
@@ -127,6 +130,28 @@ private fun NavButton(icon: NavIcon, active: Boolean, onClick: () -> Unit) {
 enum class TileIcon { TASKS, ALARM, CALENDAR, CALC, TIMER, WHEEL, PRODUCTS, WIDGETS, NOTES, CHATS }
 
 /** Значки плиток. Рисуются кодом в цветах темы: никаких картинок. */
+
+/** Качающаяся вода внутри плитки: две волны и лёгкий «плеск» с наклоном уровня. Время t — 0..1 за минуту. */
+private fun DrawScope.drawTileWater(t: Float, p: Int) {
+    val w = size.width; val h = size.height
+    val tau = (2 * Math.PI).toFloat()
+    fun wave(level: Float, amp: Float, k: Int, dir: Int, off: Float, color: Color) {
+        val path = Path()
+        path.moveTo(0f, h)
+        var x = 0f
+        while (x <= w + 6f) {
+            val u = x / w
+            val slosh = h * 0.05f * Math.sin((tau * (2 * t + p * 0.125f)).toDouble()).toFloat() * (u - 0.5f)
+            val y = h * level + slosh + h * amp * Math.sin((tau * (u * 1.5f + dir * k * t + off + p * 0.125f)).toDouble()).toFloat()
+            path.lineTo(x, y)
+            x += 6f
+        }
+        path.lineTo(w, h); path.close()
+        drawPath(path, color)
+    }
+    wave(0.60f, 0.035f, 6, 1, 0f, Color(0xFF3FC8E8).copy(alpha = 0.30f))
+    wave(0.68f, 0.030f, 4, -1, 0.3f, Color(0xFF1B8FC0).copy(alpha = 0.30f))
+}
 
 // Контур значков: цвет задаётся темой (null — без контура). Рисование идёт в одном потоке, поэтому хватает переменной.
 private var outlineColor: Color? = null
