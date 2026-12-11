@@ -27,13 +27,13 @@ private val READY = setOf("tasks", "alarms", "timer", "calc", "calendar", "notes
 fun PlannerApp(vm: AppViewModel) {
     val s by vm.settings.collectAsStateWithLifecycle()
     PlannerTheme(s.theme) {
-        val animate = s.animate && !s.powerSave
+        val animate = !s.powerSave   // анимация фона выключается только режимом экономии
         val nav = rememberNavController()
         val goHome = { nav.popBackStack("home", inclusive = false); Unit }
         Box(Modifier.fillMaxSize()) {
             // Системная кнопка «Назад» работает через NavHost сама
             NavHost(nav, startDestination = "home") {
-                composable("home") { HomeScreen(s.theme, animate, { nav.navigate(it) }, { nav.navigate("settings") }) }
+                composable("home") { HomeScreen(s.theme, animate, s.homeSubtitle, { nav.navigate(it) }, { nav.navigate("settings") }) }
                 composable("all") { AllScreen(s.theme, { nav.navigate(it) }, { nav.popBackStack() }, goHome) }
                 composable("stats") {
                     ModuleScreen(Module("stats", "Статистика", TileIcon.TASKS, 4), { nav.popBackStack() }, goHome)

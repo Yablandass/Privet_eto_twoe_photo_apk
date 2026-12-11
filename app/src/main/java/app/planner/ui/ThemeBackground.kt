@@ -328,10 +328,11 @@ private fun DrawScope.starDream(t: Float, stars: List<Star>) {
     }
     // верхний облачный пояс (дальние ряды темнее)
     // самые верхние облака светлее (как нижние), к просвету неба темнее
-    cloudRow(0.02f, w * 0.20f, t, 1, 0, Color(0xFFB8602A), Color(0xFFDE8A3C))
-    cloudRow(0.09f, w * 0.19f, t, -1, 1, Color(0xFF9A4A22), Color(0xFFC06C2E))
-    cloudRow(0.16f, w * 0.18f, t, 1, 2, Color(0xFF7E3A1A), Color(0xFFA25A26))
+    // порядок слоёв: чем выше ряд и светлее, тем выше он лежит; поэтому рисуем от тёмного нижнего к светлому верхнему
     cloudRow(0.23f, w * 0.17f, t, -1, 3, Color(0xFF662C14), Color(0xFF874420))
+    cloudRow(0.16f, w * 0.18f, t, 1, 2, Color(0xFF7E3A1A), Color(0xFFA25A26))
+    cloudRow(0.09f, w * 0.19f, t, -1, 1, Color(0xFF9A4A22), Color(0xFFC06C2E))
+    cloudRow(0.02f, w * 0.20f, t, 1, 0, Color(0xFFB8602A), Color(0xFFDE8A3C))
     // нижний облачный пояс (ближе — светлее)
     cloudRow(0.62f, w * 0.20f, t, -1, 4, Color(0xFF6A2A14), Color(0xFF8E4018))
     cloudRow(0.70f, w * 0.21f, t, 1, 5, Color(0xFF7E3418), Color(0xFFA64F20))
@@ -385,7 +386,7 @@ private fun DrawScope.retroPool(t: Float) {
         poly(Color(0xFF0A2438), P(x - 28f, y - 20f), P(x + 28f, y - 20f), P(x + 22f, y + 8f), P(x - 22f, y + 8f))
         poly(Color(0xFFF2D88A), P(x - 20f, y + 8f), P(x + 20f, y + 8f), P(x + 16f, y + 14f), P(x - 16f, y + 14f))
     }
-    lamp(385f, 20f, 190f, 80f); lamp(495f, 275f, 130f, 80f); lamp(850f, 275f, 130f, 80f)
+    lamp(495f, 275f, 130f, 80f); lamp(850f, 275f, 130f, 80f)
 
     // лежак: спинка и сиденье — параллелограммы, снизу тёмная боковая грань и ножки
     val chair = Color(0xFF9FBBDE); val chairDark = Color(0xFF6E8DBA); val slat = Color(0xFF6F8EBB)
@@ -399,6 +400,8 @@ private fun DrawScope.retroPool(t: Float) {
         // ножки
         drawLine(chairDark, P(ax + 80f, ay + 148f), P(ax + 82f, ay + 205f), 6f * s)
         drawLine(chairDark, P(ax + 250f, ay + 172f), P(ax + 252f, ay + 208f), 6f * s)
+        drawLine(chairDark, P(ax + 150f, ay + 136f), P(ax + 152f, ay + 196f), 6f * s)   // дальние ножки
+        drawLine(chairDark, P(ax + 266f, ay + 171f), P(ax + 268f, ay + 210f), 6f * s)
         // верх: спинка и сиденье, на спинке перекладины
         poly(chair, bA, bB, bC, bD)
         poly(chair, bD, bC, sE, sF)
@@ -451,26 +454,45 @@ private fun DrawScope.retroPool(t: Float) {
     // фламинго качается на воде
     val bob = 7f * ph(t, 6) * s
     val tilt = 2.5f * ph(t, 6, 0.2f)
-    oval(Color(0xFF8A2A6A).copy(alpha = 0.25f), 800f, 582f - 3f * ph(t, 6), 125f, 24f)     // отражение
     translate(0f, bob) {
         rotate(tilt, P(800f, 520f)) {
-            poly(Color(0xFFF28CC3), P(870f, 468f), P(935f, 498f), P(885f, 548f))                // крыло
+          // фламинго увеличен в 1,5 раза вместе со всеми частями
+          scale(1.5f, P(780f, 540f)) {
+            oval(Color(0xFF8A2A6A).copy(alpha = 0.25f), 800f, 582f - 3f * ph(t, 6), 125f, 24f)   // отражение
+            // дальнее крыло: ниже всех слоёв фламинго
+            val farWing = Path().apply {
+                moveTo(P(745f, 482f).x, P(745f, 482f).y)
+                cubicTo(P(780f, 440f).x, P(780f, 440f).y, P(860f, 440f).x, P(860f, 440f).y, P(905f, 478f).x, P(905f, 478f).y)
+                cubicTo(P(860f, 492f).x, P(860f, 492f).y, P(790f, 496f).x, P(790f, 496f).y, P(745f, 482f).x, P(745f, 482f).y)
+            }
+            drawPath(farWing, Color(0xFFA83278))
+            poly(Color(0xFFF28CC3), P(870f, 468f), P(935f, 498f), P(885f, 548f))                // хвост
+            oval(Color(0xFFB63A82), 800f, 534f, 135f, 62f)                                     // тело-круг
+            oval(Color(0xFFE5509F), 800f, 518f, 135f, 62f)
+            oval(Color(0xFFF58DC4).copy(alpha = 0.55f), 770f, 496f, 70f, 14f)
+            oval(Color(0xFF8A2A6A), 797f, 508f, 58f, 22f)
+            oval(Color(0xFFB63A82), 797f, 511f, 50f, 17f)
+            // шея лежит выше круга
             val neck = Path().apply {
                 moveTo(P(712f, 490f).x, P(712f, 490f).y)
                 cubicTo(P(662f, 455f).x, P(662f, 455f).y, P(745f, 418f).x, P(745f, 418f).y, P(708f, 362f).x, P(708f, 362f).y)
             }
             drawPath(neck, Color(0xFFB63A82), style = Stroke(60f * s, cap = StrokeCap.Round))
             drawPath(neck, Color(0xFFE5509F), style = Stroke(50f * s, cap = StrokeCap.Round))
-            oval(Color(0xFFB63A82), 800f, 534f, 135f, 62f)                                     // тело-круг
-            oval(Color(0xFFE5509F), 800f, 518f, 135f, 62f)
-            oval(Color(0xFFF58DC4).copy(alpha = 0.55f), 770f, 496f, 70f, 14f)
-            oval(Color(0xFF8A2A6A), 797f, 508f, 58f, 22f)
-            oval(Color(0xFFB63A82), 797f, 511f, 50f, 17f)
             drawCircle(Color(0xFFE5509F), 46f * s, P(712f, 350f))                              // голова
             poly(Color(0xFFD8D4F0), P(694f, 326f), P(648f, 350f), P(652f, 410f), P(686f, 372f))   // клюв
             poly(Color(0xFF1A1030), P(652f, 380f), P(652f, 410f), P(670f, 392f))
-            drawCircle(Color.White, 10f * s, P(722f, 342f))
-            drawCircle(Color(0xFF1A1030), 5.5f * s, P(724f, 343f))
+            drawCircle(Color.White, 17f * s, P(724f, 340f))                                    // глаз побольше
+            drawCircle(Color(0xFF1A1030), 9f * s, P(727f, 342f))
+            // ближнее крыло: выше круга и шеи
+            val nearWing = Path().apply {
+                moveTo(P(735f, 548f).x, P(735f, 548f).y)
+                cubicTo(P(770f, 600f).x, P(770f, 600f).y, P(860f, 610f).x, P(860f, 610f).y, P(910f, 545f).x, P(910f, 545f).y)
+                cubicTo(P(860f, 560f).x, P(860f, 560f).y, P(790f, 565f).x, P(790f, 565f).y, P(735f, 548f).x, P(735f, 548f).y)
+            }
+            drawPath(nearWing, Color(0xFFF06CB0))
+            drawPath(nearWing, Color(0xFFB63A82), style = Stroke(2.2f * s))
+          }
         }
     }
 }

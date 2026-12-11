@@ -76,7 +76,7 @@ private fun greeting(): String {
 }
 
 @Composable
-fun HomeScreen(theme: AppTheme, animate: Boolean, onOpen: (String) -> Unit, onSettings: () -> Unit) {
+fun HomeScreen(theme: AppTheme, animate: Boolean, subtitle: String, onOpen: (String) -> Unit, onSettings: () -> Unit) {
     val c = LocalPanel.current
     val hello = remember { greeting() }
     Box(Modifier.fillMaxSize()) {
@@ -87,7 +87,7 @@ fun HomeScreen(theme: AppTheme, animate: Boolean, onOpen: (String) -> Unit, onSe
                 Column(Modifier.weight(1f)) {
                     Text(hello, color = c.homeText, fontSize = 30.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(4.dp))
-                    Text("Пусть день будет продуктивным ✨", color = c.homeText.copy(alpha = 0.85f), fontSize = 15.sp)
+                    Text(subtitle, color = c.homeText.copy(alpha = 0.85f), fontSize = 15.sp)
                 }
                 GearButton(onSettings)
             }
@@ -183,11 +183,10 @@ fun SettingsScreen(
                 }
             }
             Spacer(Modifier.height(8.dp))
-            SwitchRow("Анимация фона", "Двигаются пузырьки, цветы, звёзды. Если выключить, фон будет неподвижной картинкой.", s.animate) {
-                onChange(s.copy(animate = it))
-            }
             Spacer(Modifier.height(16.dp))
-            SwitchRow("Режим экономии", "Выключает анимацию фона. Будильники и уведомления работают как обычно.", s.powerSave) {
+            SubtitleEditor(s.homeSubtitle) { onChange(s.copy(homeSubtitle = it)) }
+            Spacer(Modifier.height(16.dp))
+            SwitchRow("Режим экономии", "Выключает анимацию фона (он становится неподвижной картинкой). Будильники и уведомления работают как обычно.", s.powerSave) {
                 onChange(s.copy(powerSave = it))
             }
             SwitchRow("Предлагать вернуть несохранённый текст", "Если случайно вышла из экрана с текстом.", s.draftPrompt) {
@@ -198,6 +197,21 @@ fun SettingsScreen(
             Spacer(Modifier.height(20.dp))
             NotifTextsSection(pushUndo)
         }
+    }
+}
+
+/** Фраза под приветствием на главном экране: правится здесь, сохраняется кнопкой. */
+@Composable
+private fun SubtitleEditor(saved: String, onSave: (String) -> Unit) {
+    val c = LocalPanel.current
+    var text by remember(saved) { mutableStateOf(saved) }
+    Text("Фраза на главном экране", color = c.accent, fontWeight = FontWeight.Bold)
+    OutlinedTextField(text, { text = it.take(60) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = { if (text.isNotBlank()) onSave(text.trim()) }, enabled = text.trim() != saved && text.isNotBlank()) {
+            Text("Сохранить", color = c.accent)
+        }
+        TextButton(onClick = { onSave(DEFAULT_SUBTITLE) }, enabled = saved != DEFAULT_SUBTITLE) { Text("Вернуть стандартную") }
     }
 }
 

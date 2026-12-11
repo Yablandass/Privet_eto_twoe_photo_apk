@@ -23,21 +23,26 @@ data class Settings(
     val theme: AppTheme = AppTheme.FRUTIGER,
     val animate: Boolean = true,         // анимация фона на главном экране
     val powerSave: Boolean = false,      // режим экономии: выключает декоративные анимации
-    val draftPrompt: Boolean = true      // предлагать вернуть несохранённый текст
+    val draftPrompt: Boolean = true,     // предлагать вернуть несохранённый текст
+    val homeSubtitle: String = DEFAULT_SUBTITLE   // фраза под приветствием на главном экране
 )
+
+const val DEFAULT_SUBTITLE = "Пусть день будет продуктивным ✨"
 
 class Prefs(private val c: Context) {
     private val kTheme = intPreferencesKey("theme")
     private val kAnim = booleanPreferencesKey("bg_animate")
     private val kSave = booleanPreferencesKey("power_save")
     private val kDraft = booleanPreferencesKey("draft_prompt")
+    private val kSub = stringPreferencesKey("home_subtitle")
 
     val flow: Flow<Settings> = c.store.data.map {
         Settings(
             theme = AppTheme.entries.firstOrNull { t -> t.id == (it[kTheme] ?: 0) } ?: AppTheme.FRUTIGER,
             animate = it[kAnim] ?: true,
             powerSave = it[kSave] ?: false,
-            draftPrompt = it[kDraft] ?: true
+            draftPrompt = it[kDraft] ?: true,
+            homeSubtitle = it[kSub] ?: DEFAULT_SUBTITLE
         )
     }
 
@@ -47,6 +52,7 @@ class Prefs(private val c: Context) {
             it[kAnim] = s.animate
             it[kSave] = s.powerSave
             it[kDraft] = s.draftPrompt
+            it[kSub] = s.homeSubtitle
         }
     }
 }
