@@ -403,7 +403,7 @@ private fun DrawScope.retroPool(t: Float) {
         // хвостик справа
         val tail = Path().apply {
             moveTo(cx + ringR * 0.85f, cy - w * 0.02f)
-            quadTo(cx + ringR * 1.25f, cy - w * 0.10f, cx + ringR * 1.15f, cy + w * 0.03f)
+            quadraticBezierTo(cx + ringR * 1.25f, cy - w * 0.10f, cx + ringR * 1.15f, cy + w * 0.03f)
             close()
         }
         drawPath(tail, rasp)
