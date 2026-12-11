@@ -1,11 +1,21 @@
 package app.planner.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.graphics.Typeface
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.StrikethroughSpan
+import android.text.style.StyleSpan
+import android.text.style.UnderlineSpan
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.AnnotatedString
@@ -14,24 +24,28 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.planner.data.MediaEntity
 import app.planner.data.NoteEntity
+import app.planner.logic.Rich
+import app.planner.logic.Span
 
 /*
- * Форматирование хранится прямо в тексте заметки простыми значками:
- *   **жирный**   *курсив*   «# » в начале строки — заголовок
- *   «• » — пункт списка   «☐ » / «☑ » — чек-лист
- * Поэтому менять базу данных не нужно, а текст всегда можно прочитать и без приложения.
+ * Текст заметки хранится чистым, без значков, а форматирование лежит отдельно (logic/Rich.kt).
+ * Списки и чек-листы — обычные символы в начале строки: «• », «☐ », «☑ ».
  */
 
 const val BULLET = "• "
 const val BOX_OFF = "☐ "
 const val BOX_ON = "☑ "
 private val LIST_PREFIXES = listOf(BULLET, BOX_OFF, BOX_ON)
+private val HEADING_SIZE = 22.sp
 
 /**
  * Умный ввод: после Enter в списке следующая строка начинается с того же значка;
@@ -55,25 +69,13 @@ fun smartEdit(old: TextFieldValue, new: TextFieldValue): TextFieldValue {
     return TextFieldValue(t.substring(0, cur) + next + t.substring(cur), TextRange(cur + next.length))
 }
 
-/** Обернуть выделенное в [marker]. Если ничего не выделено, ставит пару значков и курсор между ними. */
-fun wrapSelection(v: TextFieldValue, marker: String): TextFieldValue {
-    val s = v.selection.min
-    val e = v.selection.max
-    val t = v.text
-    return if (s == e) {
-        TextFieldValue(t.substring(0, s) + marker + marker + t.substring(e), TextRange(s + marker.length))
-    } else {
-        TextFieldValue(t.substring(0, s) + marker + t.substring(s, e) + marker + t.substring(e), TextRange(e + 2 * marker.length))
-    }
-}
-
 /** Поставить [prefix] в начало текущей строки; такой же значок убирается, другой заменяется. */
 fun toggleLinePrefix(v: TextFieldValue, prefix: String): TextFieldValue {
     val t = v.text
     val pos = v.selection.start
     val lineStart = if (pos == 0) 0 else t.lastIndexOf('\n', pos - 1) + 1
     val rest = t.substring(lineStart)
-    val existing = (LIST_PREFIXES + "# ").firstOrNull { rest.startsWith(it) }
+    val existing = LIST_PREFIXES.firstOrNull { rest.startsWith(it) }
     val removeLen = existing?.length ?: 0
     val add = if (existing == prefix) "" else prefix
     val newText = t.substring(0, lineStart) + add + t.substring(lineStart + removeLen)
@@ -81,7 +83,15 @@ fun toggleLinePrefix(v: TextFieldValue, prefix: String): TextFieldValue {
     return TextFieldValue(newText, TextRange(newPos))
 }
 
-/** Переключить галочку в строке номер [index]. */
+/** Границы строки, в которой стоит курсор: [начало, конец). */
+fun currentLine(text: String, pos: Int): Pair<Int, Int> {
+    val p = pos.coerceIn(0, text.length)
+    val start = if (p == 0) 0 else text.lastIndexOf('\n', p - 1) + 1
+    val nl = text.indexOf('\n', p)
+    return start to (if (nl < 0) text.length else nl)
+}
+
+/** Переключить галочку в строке номер [index]. Символы одинаковой длины, поэтому форматирование не сдвигается. */
 fun toggleCheck(body: String, index: Int): String {
     val lines = body.split("\n").toMutableList()
     if (index !in lines.indices) return body
@@ -94,38 +104,68 @@ fun toggleCheck(body: String, index: Int): String {
     return lines.joinToString("\n")
 }
 
-/** Текст без значков форматирования (для предпросмотра и копирования). */
-fun plainText(s: String): String =
-    s.split("\n").joinToString("\n") { it.removePrefix("# ") }.replace("**", "").replace("*", "")
-
-/** Строка с жирным и курсивом. */
-fun renderInline(line: String): AnnotatedString = buildAnnotatedString {
-    var bold = false
-    var ital = false
-    val buf = StringBuilder()
-    fun flush() {
-        if (buf.isEmpty()) return
-        withStyle(SpanStyle(fontWeight = if (bold) FontWeight.Bold else null, fontStyle = if (ital) FontStyle.Italic else null)) {
-            append(buf.toString())
+/** Текст с оформлением для показа на экране. */
+fun richAnnotated(text: String, spans: List<Span>): AnnotatedString = buildAnnotatedString {
+    append(text)
+    for (s in spans) {
+        val a = s.start.coerceIn(0, text.length)
+        val b = s.end.coerceIn(0, text.length)
+        if (a >= b) continue
+        when (s.type) {
+            'b' -> addStyle(SpanStyle(fontWeight = FontWeight.Bold), a, b)
+            'i' -> addStyle(SpanStyle(fontStyle = FontStyle.Italic), a, b)
+            'u' -> addStyle(SpanStyle(textDecoration = TextDecoration.Underline), a, b)
+            's' -> addStyle(SpanStyle(textDecoration = TextDecoration.LineThrough), a, b)
+            'h' -> addStyle(SpanStyle(fontWeight = FontWeight.ExtraBold, fontSize = HEADING_SIZE), a, b)
         }
-        buf.clear()
     }
-    var i = 0
-    while (i < line.length) {
-        if (line.startsWith("**", i)) { flush(); bold = !bold; i += 2 }
-        else if (line[i] == '*') { flush(); ital = !ital; i += 1 }
-        else { buf.append(line[i]); i += 1 }
+}
+
+/** Показывает жирный, курсив и заголовки прямо в поле ввода: длина текста не меняется, поэтому курсор не «прыгает». */
+class RichTransformation(private val spans: List<Span>) : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText =
+        TransformedText(richAnnotated(text.text, spans), OffsetMapping.Identity)
+}
+
+/**
+ * Скопировать в буфер обмена с форматированием. Кладутся сразу два вида: текст со стилями (Spanned)
+ * и HTML. Приложение, куда вставляют (например, Telegram), берёт то, что умеет читать.
+ * Заголовок заметки идёт сверху жирным, а заголовки внутри текста тоже становятся жирными.
+ */
+fun copyRich(ctx: Context, title: String, body: String, spans: List<Span>) {
+    val head = title.trim()
+    val prefix = if (head.isEmpty()) "" else head + "\n\n"
+    val text = prefix + body
+    val all = ArrayList<Span>()
+    if (head.isNotEmpty()) all.add(Span('b', 0, head.length))
+    for (s in spans) all.add(Span(s.type, s.start + prefix.length, s.end + prefix.length))
+    val sp = SpannableStringBuilder(text)
+    for (s in all) {
+        val a = s.start.coerceIn(0, text.length)
+        val b = s.end.coerceIn(0, text.length)
+        if (a >= b) continue
+        val what: Any? = when (s.type) {
+            'b', 'h' -> StyleSpan(Typeface.BOLD)
+            'i' -> StyleSpan(Typeface.ITALIC)
+            'u' -> UnderlineSpan()
+            's' -> StrikethroughSpan()
+            else -> null
+        }
+        if (what != null) sp.setSpan(what, a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
-    flush()
+    val html = Rich.htmlForClipboard(text, all)
+    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    cm.setPrimaryClip(ClipData.newHtmlText("Заметка", sp, html))
 }
 
 /** Режим чтения: оформленный текст, галочки нажимаются. */
 @Composable
 fun NoteView(
-    n: NoteEntity, folderName: String?, media: List<app.planner.data.MediaEntity>, onOpenMedia: (app.planner.data.MediaEntity) -> Unit,
+    n: NoteEntity, folderName: String?, media: List<MediaEntity>, onOpenMedia: (MediaEntity) -> Unit,
     onBack: () -> Unit, onEdit: () -> Unit, onCopy: () -> Unit, onExport: () -> Unit, onToggleLine: (Int) -> Unit
 ) {
     val c = LocalPanel.current
+    val rich = remember(n.body, n.spans) { richAnnotated(n.body, Rich.parse(n.spans)) }
     Column(Modifier.fillMaxSize().background(c.background)) {
         TopBar(n.title.ifBlank { "Заметка" }, onBack, null)
         Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -142,8 +182,13 @@ fun NoteView(
             media.forEach { m ->
                 MediaThumb(m, Modifier.fillMaxWidth().padding(bottom = 6.dp), square = false, onClick = { onOpenMedia(m) })
             }
+            var off = 0
             n.body.split("\n").forEachIndexed { i, line ->
+                val ls = off
+                off += line.length + 1
+                val le = ls + line.length
                 when {
+                    line.isEmpty() -> Spacer(Modifier.height(10.dp))
                     line.startsWith(BOX_OFF) || line.startsWith(BOX_ON) -> {
                         val done = line.startsWith(BOX_ON)
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -152,20 +197,16 @@ fun NoteView(
                                 colors = CheckboxDefaults.colors(checkedColor = c.accent, uncheckedColor = c.text.copy(alpha = .6f))
                             )
                             Text(
-                                renderInline(line.substring(2)), color = c.text.copy(alpha = if (done) .55f else 1f),
+                                rich.subSequence(ls + 2, le), color = c.text.copy(alpha = if (done) .55f else 1f),
                                 textDecoration = if (done) TextDecoration.LineThrough else null, fontSize = 16.sp
                             )
                         }
                     }
                     line.startsWith(BULLET) -> Text(
-                        buildAnnotatedString { append("•  "); append(renderInline(line.substring(2))) },
+                        buildAnnotatedString { append("•  "); append(rich.subSequence(ls + 2, le)) },
                         color = c.text, fontSize = 16.sp
                     )
-                    line.startsWith("# ") -> Text(
-                        renderInline(line.substring(2)), color = c.text, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier.padding(top = 8.dp)
-                    )
-                    else -> Text(renderInline(line), color = c.text, fontSize = 16.sp)
+                    else -> Text(rich.subSequence(ls, le), color = c.text, fontSize = 16.sp)
                 }
             }
         }

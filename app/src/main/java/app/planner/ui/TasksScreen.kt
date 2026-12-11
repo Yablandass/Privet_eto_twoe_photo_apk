@@ -13,6 +13,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import android.app.Activity
+import android.content.Intent
+import android.media.RingtoneManager
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -205,6 +211,19 @@ private fun AddDialog(alarmMode: Boolean, onDismiss: () -> Unit, onSave: (TaskEn
     var interval by remember { mutableStateOf("2") }
     var tomorrow by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    val ctx = LocalContext.current
+    var sound by remember { mutableStateOf("") }   // адрес выбранной мелодии; пусто — стандартная
+    val soundName = remember(sound) {
+        if (sound.isBlank()) "стандартная"
+        else runCatching { RingtoneManager.getRingtone(ctx, Uri.parse(sound))?.getTitle(ctx) }.getOrNull() ?: "выбрана"
+    }
+    val soundPicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        if (r.resultCode == Activity.RESULT_OK) {
+            @Suppress("DEPRECATION")
+            val u = r.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+            sound = u?.toString() ?: ""
+        }
+    }
 
     fun trySave() {
         val t = title.trim()
@@ -225,7 +244,8 @@ private fun AddDialog(alarmMode: Boolean, onDismiss: () -> Unit, onSave: (TaskEn
             intervalDays = iv,
             hour = time.hour,
             minute = time.minute,
-            startEpochDay = LocalDate.now().toEpochDay() + if (repeat == Repeat.ONCE && tomorrow) 1 else 0
+            startEpochDay = LocalDate.now().toEpochDay() + if (repeat == Repeat.ONCE && tomorrow) 1 else 0,
+            soundUri = if (alarm) sound else ""
         )
         if (Repeat.nextDue(task.rule(), System.currentTimeMillis(), zone) == null) {
             error = "Это время уже прошло. Выбери «Завтра» или другое время."
@@ -278,11 +298,22 @@ private fun AddDialog(alarmMode: Boolean, onDismiss: () -> Unit, onSave: (TaskEn
                         timerMin, { timerMin = it.filter(Char::isDigit).take(4); error = null },
                         label = { Text("Таймер, минут") }, singleLine = true, modifier = Modifier.fillMaxWidth()
                     )
+                    OutlinedButton(
+                        onClick = {
+                            val i = Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
+                                .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
+                                .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                                .putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Мелодия будильника")
+                            if (sound.isNotBlank()) i.putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(sound))
+                            soundPicker.launch(i)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("🔔 Мелодия: $soundName", color = c.accent) }
                 } else {
                     SwitchLine("Показывать уведомление", notify) { notify = it }
                     OutlinedTextField(
                         timerMin, { timerMin = it.filter(Char::isDigit).take(4); error = null },
-                        label = { Text("Таймер после выполнения, минут (необязательно)") }, singleLine = true, modifier = Modifier.fillMaxWidth()
+                        label = { Text("Таймер задачи, минут (запускается кнопкой в уведомлении)") }, singleLine = true, modifier = Modifier.fillMaxWidth()
                     )
                 }
                 error?.let { Text(it, color = androidx.compose.ui.graphics.Color(0xFFD32F2F), fontSize = 13.sp) }

@@ -8,15 +8,15 @@ import kotlinx.coroutines.flow.map
 
 private val Context.store by preferencesDataStore("settings")
 
-/** Семь тем оформления. Порядок нельзя менять: число хранится в настройках. */
-enum class AppTheme(val title: String) {
-    FRUTIGER("Frutiger Aero (оранжевая)"),
-    CYAN_ORANGE("Бирюзово-оранжевая"),
-    PASTEL("Пастельные цветы"),
-    SUCCULENT("Суккуленты"),
-    STAR_DREAM("Звёздная мечта"),
-    RETRO_POOL("Ретро-бассейн"),
-    PURPLE_SKY("Фиолетовое небо")
+/** Шесть тем оформления. Номера (id) менять нельзя: они хранятся в настройках. */
+enum class AppTheme(val id: Int, val title: String) {
+    FRUTIGER(0, "Frutiger Aero (оранжевая)"),
+    CYAN_ORANGE(1, "Бирюзово-оранжевая"),
+    // номер 2 был у удалённой темы «Пастельные цветы»: его нельзя использовать заново
+    SUCCULENT(3, "Суккуленты"),
+    STAR_DREAM(4, "Звёздная мечта"),
+    RETRO_POOL(5, "Ретро-бассейн"),
+    PURPLE_SKY(6, "Фиолетовое небо")
 }
 
 data class Settings(
@@ -34,7 +34,7 @@ class Prefs(private val c: Context) {
 
     val flow: Flow<Settings> = c.store.data.map {
         Settings(
-            theme = AppTheme.entries.getOrElse(it[kTheme] ?: 0) { AppTheme.FRUTIGER },
+            theme = AppTheme.entries.firstOrNull { t -> t.id == (it[kTheme] ?: 0) } ?: AppTheme.FRUTIGER,
             animate = it[kAnim] ?: true,
             powerSave = it[kSave] ?: false,
             draftPrompt = it[kDraft] ?: true
@@ -43,7 +43,7 @@ class Prefs(private val c: Context) {
 
     suspend fun set(s: Settings) {
         c.store.edit {
-            it[kTheme] = s.theme.ordinal
+            it[kTheme] = s.theme.id
             it[kAnim] = s.animate
             it[kSave] = s.powerSave
             it[kDraft] = s.draftPrompt

@@ -127,53 +127,82 @@ private fun NavButton(icon: NavIcon, active: Boolean, onClick: () -> Unit) {
 enum class TileIcon { TASKS, ALARM, CALENDAR, CALC, TIMER, WHEEL, PRODUCTS, WIDGETS, NOTES, CHATS }
 
 /** Значки плиток. Рисуются кодом в цветах темы: никаких картинок. */
+
+// Контур значков: цвет задаётся темой (null — без контура). Рисование идёт в одном потоке, поэтому хватает переменной.
+private var outlineColor: Color? = null
+
+private fun DrawScope.oRound(color: Color, topLeft: Offset, size: Size, cr: androidx.compose.ui.geometry.CornerRadius) {
+    drawRoundRect(color, topLeft, size, cr)
+    val o = outlineColor
+    if (o != null && color.alpha > 0.99f) drawRoundRect(o, topLeft, size, cr, style = Stroke(1.6.dp.toPx()))
+}
+
+private fun DrawScope.oCircle(color: Color, radius: Float, center: Offset) {
+    drawCircle(color, radius, center)
+    val o = outlineColor
+    if (o != null && color.alpha > 0.99f) drawCircle(o, radius, center, style = Stroke(1.6.dp.toPx()))
+}
+
+private fun DrawScope.oPath(path: Path, color: Color) {
+    drawPath(path, color)
+    val o = outlineColor
+    if (o != null && color.alpha > 0.99f) drawPath(path, o, style = Stroke(1.6.dp.toPx(), join = StrokeJoin.Round))
+}
+
+private fun DrawScope.oLine(color: Color, a: Offset, b: Offset, width: Float, cap: StrokeCap) {
+    val o = outlineColor
+    if (o != null && color.alpha > 0.99f && width >= 2.9.dp.toPx()) drawLine(o, a, b, width + 3.2.dp.toPx(), cap)
+    drawLine(color, a, b, width, cap)
+}
+
 private fun DrawScope.drawTileIcon(icon: TileIcon, c: PanelColors) {
+    outlineColor = c.iconOutline
     val w = size.width; val h = size.height
     val body = c.iconBody; val shade = c.iconShade; val acc = c.iconAccent
     val st = Stroke(3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
     val rr = { r: Float -> androidx.compose.ui.geometry.CornerRadius(r) }
     when (icon) {
         TileIcon.TASKS -> {
-            drawRoundRect(shade, Offset(w * .14f, h * .1f), Size(w * .72f, h * .86f), rr(10f))
-            drawRoundRect(body, Offset(w * .2f, h * .2f), Size(w * .6f, h * .72f), rr(6f))
-            drawRoundRect(acc, Offset(w * .36f, h * .04f), Size(w * .28f, h * .13f), rr(6f))
+            oRound(shade, Offset(w * .14f, h * .1f), Size(w * .72f, h * .86f), rr(10f))
+            oRound(body, Offset(w * .2f, h * .2f), Size(w * .6f, h * .72f), rr(6f))
+            oRound(acc, Offset(w * .36f, h * .04f), Size(w * .28f, h * .13f), rr(6f))
             for (i in 0..2) {
                 val y = h * (.34f + i * .21f)
-                drawLine(acc, Offset(w * .27f, y), Offset(w * .32f, y + h * .05f), 3.dp.toPx(), StrokeCap.Round)
-                drawLine(acc, Offset(w * .32f, y + h * .05f), Offset(w * .4f, y - h * .04f), 3.dp.toPx(), StrokeCap.Round)
-                drawLine(shade.copy(alpha = .5f), Offset(w * .48f, y), Offset(w * .72f, y), 3.dp.toPx(), StrokeCap.Round)
+                oLine(acc, Offset(w * .27f, y), Offset(w * .32f, y + h * .05f), 3.dp.toPx(), StrokeCap.Round)
+                oLine(acc, Offset(w * .32f, y + h * .05f), Offset(w * .4f, y - h * .04f), 3.dp.toPx(), StrokeCap.Round)
+                oLine(shade.copy(alpha = .5f), Offset(w * .48f, y), Offset(w * .72f, y), 3.dp.toPx(), StrokeCap.Round)
             }
         }
         TileIcon.ALARM -> {
-            drawCircle(acc, w * .13f, Offset(w * .2f, h * .17f)); drawCircle(acc, w * .13f, Offset(w * .8f, h * .17f))
-            drawCircle(body, w * .38f, Offset(w / 2, h * .55f))
+            oCircle(acc, w * .13f, Offset(w * .2f, h * .17f)); oCircle(acc, w * .13f, Offset(w * .8f, h * .17f))
+            oCircle(body, w * .38f, Offset(w / 2, h * .55f))
             drawCircle(shade, w * .38f, Offset(w / 2, h * .55f), style = st)
-            drawLine(shade, Offset(w / 2, h * .55f), Offset(w / 2, h * .36f), 3.dp.toPx(), StrokeCap.Round)
-            drawLine(acc, Offset(w / 2, h * .55f), Offset(w * .66f, h * .62f), 3.dp.toPx(), StrokeCap.Round)
+            oLine(shade, Offset(w / 2, h * .55f), Offset(w / 2, h * .36f), 3.dp.toPx(), StrokeCap.Round)
+            oLine(acc, Offset(w / 2, h * .55f), Offset(w * .66f, h * .62f), 3.dp.toPx(), StrokeCap.Round)
         }
         TileIcon.CALENDAR -> {
-            drawRoundRect(body, Offset(w * .06f, h * .14f), Size(w * .76f, h * .74f), rr(10f))
-            drawRoundRect(acc, Offset(w * .06f, h * .14f), Size(w * .76f, h * .2f), rr(10f))
-            drawRoundRect(shade, Offset(w * .22f, h * .06f), Size(w * .06f, h * .14f), rr(4f))
-            drawRoundRect(shade, Offset(w * .58f, h * .06f), Size(w * .06f, h * .14f), rr(4f))
-            for (r in 0..1) for (k in 0..2) drawRoundRect(shade.copy(alpha = .35f),
+            oRound(body, Offset(w * .06f, h * .14f), Size(w * .76f, h * .74f), rr(10f))
+            oRound(acc, Offset(w * .06f, h * .14f), Size(w * .76f, h * .2f), rr(10f))
+            oRound(shade, Offset(w * .22f, h * .06f), Size(w * .06f, h * .14f), rr(4f))
+            oRound(shade, Offset(w * .58f, h * .06f), Size(w * .06f, h * .14f), rr(4f))
+            for (r in 0..1) for (k in 0..2) oRound(shade.copy(alpha = .35f),
                 Offset(w * (.14f + k * .21f), h * (.42f + r * .2f)), Size(w * .14f, h * .13f), rr(3f))
-            drawCircle(shade, w * .22f, Offset(w * .76f, h * .74f))
-            drawLine(body, Offset(w * .76f, h * .74f), Offset(w * .76f, h * .62f), 2.5.dp.toPx(), StrokeCap.Round)
-            drawLine(body, Offset(w * .76f, h * .74f), Offset(w * .85f, h * .78f), 2.5.dp.toPx(), StrokeCap.Round)
+            oCircle(shade, w * .22f, Offset(w * .76f, h * .74f))
+            oLine(body, Offset(w * .76f, h * .74f), Offset(w * .76f, h * .62f), 2.5.dp.toPx(), StrokeCap.Round)
+            oLine(body, Offset(w * .76f, h * .74f), Offset(w * .85f, h * .78f), 2.5.dp.toPx(), StrokeCap.Round)
         }
         TileIcon.CALC -> {
-            drawRoundRect(shade, Offset(w * .12f, h * .06f), Size(w * .76f, h * .88f), rr(12f))
-            drawRoundRect(body.copy(alpha = .8f), Offset(w * .2f, h * .14f), Size(w * .6f, h * .17f), rr(4f))
-            for (i in 0..3) drawRoundRect(if (i == 3) acc else body,
+            oRound(shade, Offset(w * .12f, h * .06f), Size(w * .76f, h * .88f), rr(12f))
+            oRound(body.copy(alpha = .8f), Offset(w * .2f, h * .14f), Size(w * .6f, h * .17f), rr(4f))
+            for (i in 0..3) oRound(if (i == 3) acc else body,
                 Offset(w * (.2f + (i % 2) * .32f), h * (.4f + (i / 2) * .26f)), Size(w * .26f, h * .2f), rr(5f))
         }
         TileIcon.TIMER -> {
-            drawRoundRect(acc, Offset(w * .42f, h * .03f), Size(w * .16f, h * .1f), rr(3f))
-            drawCircle(body, w * .4f, Offset(w / 2, h * .56f))
+            oRound(acc, Offset(w * .42f, h * .03f), Size(w * .16f, h * .1f), rr(3f))
+            oCircle(body, w * .4f, Offset(w / 2, h * .56f))
             drawCircle(acc, w * .4f, Offset(w / 2, h * .56f), style = st)
-            drawLine(shade, Offset(w / 2, h * .56f), Offset(w * .66f, h * .4f), 3.dp.toPx(), StrokeCap.Round)
-            drawCircle(shade, 3.dp.toPx(), Offset(w / 2, h * .56f))
+            oLine(shade, Offset(w / 2, h * .56f), Offset(w * .66f, h * .4f), 3.dp.toPx(), StrokeCap.Round)
+            oCircle(shade, 3.dp.toPx(), Offset(w / 2, h * .56f))
         }
         TileIcon.WHEEL -> {
             val ctr = Offset(w / 2, h * .46f)
@@ -182,34 +211,34 @@ private fun DrawScope.drawTileIcon(icon: TileIcon, c: PanelColors) {
                     Offset(ctr.x - w * .4f, ctr.y - w * .4f), Size(w * .8f, w * .8f))
             }
             drawCircle(shade, w * .4f, ctr, style = st)
-            drawCircle(shade, w * .07f, ctr)
-            drawRoundRect(shade, Offset(w * .3f, h * .9f), Size(w * .4f, h * .07f), rr(4f))
+            oCircle(shade, w * .07f, ctr)
+            oRound(shade, Offset(w * .3f, h * .9f), Size(w * .4f, h * .07f), rr(4f))
         }
         TileIcon.PRODUCTS -> {
-            drawCircle(Color(0xFF6DBE63), w * .12f, Offset(w * .32f, h * .22f))
-            drawCircle(Color(0xFFEF6A3A), w * .13f, Offset(w * .55f, h * .2f))
-            drawRoundRect(Color(0xFFF2C06B), Offset(w * .66f, h * .08f), Size(w * .14f, h * .3f), rr(8f))
+            oCircle(Color(0xFF6DBE63), w * .12f, Offset(w * .32f, h * .22f))
+            oCircle(Color(0xFFEF6A3A), w * .13f, Offset(w * .55f, h * .2f))
+            oRound(Color(0xFFF2C06B), Offset(w * .66f, h * .08f), Size(w * .14f, h * .3f), rr(8f))
             val bk = Path().apply { moveTo(w * .06f, h * .36f); lineTo(w * .94f, h * .36f); lineTo(w * .82f, h * .9f); lineTo(w * .18f, h * .9f); close() }
-            drawPath(bk, acc)
-            for (i in 0..3) drawLine(body.copy(alpha = .75f), Offset(w * (.28f + i * .15f), h * .46f), Offset(w * (.3f + i * .14f), h * .8f), 3.dp.toPx(), StrokeCap.Round)
+            oPath(bk, acc)
+            for (i in 0..3) oLine(body.copy(alpha = .75f), Offset(w * (.28f + i * .15f), h * .46f), Offset(w * (.3f + i * .14f), h * .8f), 3.dp.toPx(), StrokeCap.Round)
         }
         TileIcon.WIDGETS -> for (i in 0..3) {
-            drawRoundRect(
+            oRound(
                 when (i) { 0 -> body; 1 -> acc; 2 -> shade; else -> body.copy(alpha = .7f) },
                 Offset(w * (.07f + (i % 2) * .47f), h * (.07f + (i / 2) * .47f)), Size(w * .39f, h * .39f), rr(12f)
             )
         }
         TileIcon.NOTES -> {
-            drawRoundRect(body, Offset(w * .08f, h * .08f), Size(w * .7f, h * .84f), rr(8f))
-            for (i in 0..3) drawLine(shade.copy(alpha = .5f), Offset(w * .18f, h * (.26f + i * .15f)), Offset(w * .64f, h * (.26f + i * .15f)), 2.5.dp.toPx(), StrokeCap.Round)
-            drawLine(shade, Offset(w * .92f, h * .14f), Offset(w * .5f, h * .8f), 6.dp.toPx(), StrokeCap.Round)
-            drawLine(acc, Offset(w * .55f, h * .72f), Offset(w * .5f, h * .8f), 6.dp.toPx(), StrokeCap.Round)
+            oRound(body, Offset(w * .08f, h * .08f), Size(w * .7f, h * .84f), rr(8f))
+            for (i in 0..3) oLine(shade.copy(alpha = .5f), Offset(w * .18f, h * (.26f + i * .15f)), Offset(w * .64f, h * (.26f + i * .15f)), 2.5.dp.toPx(), StrokeCap.Round)
+            oLine(shade, Offset(w * .92f, h * .14f), Offset(w * .5f, h * .8f), 6.dp.toPx(), StrokeCap.Round)
+            oLine(acc, Offset(w * .55f, h * .72f), Offset(w * .5f, h * .8f), 6.dp.toPx(), StrokeCap.Round)
         }
         TileIcon.CHATS -> {
-            drawRoundRect(shade, Offset(w * .04f, h * .1f), Size(w * .62f, h * .46f), rr(16f))
-            drawRoundRect(acc, Offset(w * .36f, h * .38f), Size(w * .6f, h * .44f), rr(16f))
-            for (i in 0..2) drawCircle(body, 2.5.dp.toPx(), Offset(w * (.21f + i * .13f), h * .33f))
-            for (i in 0..2) drawCircle(body, 2.5.dp.toPx(), Offset(w * (.53f + i * .13f), h * .6f))
+            oRound(shade, Offset(w * .04f, h * .1f), Size(w * .62f, h * .46f), rr(16f))
+            oRound(acc, Offset(w * .36f, h * .38f), Size(w * .6f, h * .44f), rr(16f))
+            for (i in 0..2) oCircle(body, 2.5.dp.toPx(), Offset(w * (.21f + i * .13f), h * .33f))
+            for (i in 0..2) oCircle(body, 2.5.dp.toPx(), Offset(w * (.53f + i * .13f), h * .6f))
         }
     }
 }

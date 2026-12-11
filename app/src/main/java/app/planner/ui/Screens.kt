@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -55,6 +56,15 @@ val MODULES = listOf(
 /** Девять плиток главного экрана, как на картинках-образцах. */
 private val HOME_ROUTES = listOf("calendar", "tasks", "alarms", "timer", "calc", "widgets", "notes", "chats", "products")
 
+private val ENGLISH = mapOf(
+    "tasks" to "Daily Tasks", "alarms" to "Alarms", "calendar" to "Calendar", "calc" to "Calculator",
+    "timer" to "Timer", "wheel" to "Wheel of Fortune", "products" to "Products", "widgets" to "Widgets",
+    "notes" to "Notes", "chats" to "Chats"
+)
+
+/** Подпись плитки: в темах с englishLabels (Frutiger Aero) — по-английски. */
+private fun tileTitle(m: Module, c: PanelColors): String = if (c.englishLabels) ENGLISH[m.route] ?: m.title else m.title
+
 private fun greeting(): String {
     val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
     return when (hour) {
@@ -81,49 +91,18 @@ fun HomeScreen(theme: AppTheme, animate: Boolean, onOpen: (String) -> Unit, onSe
                 GearButton(onSettings)
             }
             Spacer(Modifier.height(20.dp))
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            Column(
+                Modifier.weight(1f).then(if (c.tilesBottom) Modifier else Modifier.verticalScroll(rememberScrollState())),
+                verticalArrangement = if (c.tilesBottom) Arrangement.Bottom else Arrangement.Top
+            ) {
                 HOME_ROUTES.mapNotNull { r -> MODULES.firstOrNull { it.route == r } }.chunked(3).forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        row.forEach { m -> Tile(m.title, m.icon, { onOpen(m.route) }, Modifier.weight(1f)) }
+                        row.forEach { m -> Tile(tileTitle(m, c), m.icon, { onOpen(m.route) }, Modifier.weight(1f)) }
                     }
                     Spacer(Modifier.height(12.dp))
                 }
-                TodayBanner { onOpen("calendar") }
-                Spacer(Modifier.height(12.dp))
             }
             BottomNav(onGrid = { onOpen("all") }, onBars = { onOpen("stats") }, modifier = Modifier.padding(bottom = 8.dp))
-        }
-    }
-}
-
-@Composable
-private fun TodayBanner(onClick: () -> Unit) {
-    val c = LocalPanel.current
-    val shape = RoundedCornerShape(30.dp)
-    Row(
-        Modifier.fillMaxWidth().height(60.dp).clip(shape)
-            .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = if (c.dark) 0.18f else 0.36f), Color.White.copy(alpha = if (c.dark) 0.06f else 0.16f))))
-            .border(1.2.dp, Color.White.copy(alpha = 0.4f), shape)
-            .clickable(onClick = onClick).padding(horizontal = 18.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Canvas(Modifier.size(28.dp)) {
-            val ctr = Offset(size.width / 2, size.height / 2)
-            val p = Path()
-            for (i in 0 until 10) {
-                val r = if (i % 2 == 0) size.width * 0.48f else size.width * 0.2f
-                val a = Math.toRadians(-90.0 + i * 36.0)
-                val x = ctr.x + (r * Math.cos(a)).toFloat(); val y = ctr.y + (r * Math.sin(a)).toFloat()
-                if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
-            }
-            p.close()
-            drawPath(p, c.iconAccent)
-        }
-        Spacer(Modifier.width(16.dp))
-        Text("Планы на сегодня — открыть календарь", color = c.homeText, fontSize = 15.sp, modifier = Modifier.weight(1f))
-        Canvas(Modifier.size(12.dp, 18.dp)) {
-            val p = Path().apply { moveTo(2f, 2f); lineTo(size.width - 2f, size.height / 2); lineTo(2f, size.height - 2f) }
-            drawPath(p, c.homeText, style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round))
         }
     }
 }
@@ -138,7 +117,7 @@ fun AllScreen(theme: AppTheme, onOpen: (String) -> Unit, onBack: () -> Unit, onH
             Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp).navigationBarsPadding()) {
                 MODULES.chunked(3).forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        row.forEach { m -> Tile(m.title, m.icon, { onOpen(m.route) }, Modifier.weight(1f)) }
+                        row.forEach { m -> Tile(tileTitle(m, LocalPanel.current), m.icon, { onOpen(m.route) }, Modifier.weight(1f)) }
                         repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                     Spacer(Modifier.height(12.dp))
@@ -214,6 +193,8 @@ fun SettingsScreen(
                 onChange(s.copy(draftPrompt = it))
             }
             Spacer(Modifier.height(20.dp))
+            SnoozeSection(pushUndo)
+            Spacer(Modifier.height(20.dp))
             NotifTextsSection(pushUndo)
         }
     }
@@ -243,6 +224,27 @@ fun UndoBar(onUndo: () -> Unit, onClose: () -> Unit, modifier: Modifier = Modifi
             }
             TextButton(onClick = onUndo) { Text("Вернуть", color = c.accent, fontWeight = FontWeight.Bold) }
             TextButton(onClick = onClose) { Text("✕", color = c.text, fontSize = 18.sp) }
+        }
+    }
+}
+
+/** На сколько минут откладывает кнопка «Отложить» в уведомлении. */
+@Composable
+private fun SnoozeSection(pushUndo: (suspend () -> Unit) -> Unit) {
+    val c = LocalPanel.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    var cur by remember { mutableStateOf(NotifTexts.snoozeMin(ctx)) }
+    Text("Отложить в уведомлении", color = c.accent, fontWeight = FontWeight.Bold)
+    Text("На сколько минут откладывается задача кнопкой «Отложить».", color = c.text.copy(alpha = .7f), fontSize = 12.sp)
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf(5, 10, 15, 20, 30, 45, 60).forEach { m ->
+            FilterChip(cur == m, {
+                val old = cur
+                if (old != m) {
+                    cur = m; NotifTexts.setSnoozeMin(ctx, m)
+                    pushUndo { NotifTexts.setSnoozeMin(ctx, old) }
+                }
+            }, label = { Text("$m мин") })
         }
     }
 }

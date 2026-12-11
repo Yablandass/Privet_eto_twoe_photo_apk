@@ -15,6 +15,7 @@ object Receivers {
     const val ACT_TIMEOUT = "app.planner.TIMEOUT"            // прошло 5 минут без реакции
     const val ACT_DONE = "app.planner.DONE"                  // нажата «Выполнено»
     const val ACT_SNOOZE = "app.planner.SNOOZE"              // нажата «Отложить»
+    const val ACT_START_TIMER = "app.planner.START_TIMER"    // нажата «Начать таймер»
     const val ACT_ACTION_TIMER_END = "app.planner.ACTION_TIMER_END"
     const val ACT_TIMER_END = "app.planner.TIMER_END"        // закончился отдельный таймер
     const val ACT_TIMER_CANCEL = "app.planner.TIMER_CANCEL"
@@ -44,6 +45,7 @@ class PlannerReceiver : BroadcastReceiver() {
                     Receivers.ACT_TIMEOUT -> repo.onTimeout(occId)
                     Receivers.ACT_DONE -> repo.complete(occId, fromNotification = true)
                     Receivers.ACT_SNOOZE -> repo.snooze(occId)
+                    Receivers.ACT_START_TIMER -> repo.startTimer(occId)
                     Receivers.ACT_ACTION_TIMER_END -> repo.onActionTimerEnd(occId)
                     Receivers.ACT_TIMER_END -> TimerStore.onEnd(app)
                     Receivers.ACT_TIMER_CANCEL -> TimerStore.cancel(app)

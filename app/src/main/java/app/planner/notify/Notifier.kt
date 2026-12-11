@@ -38,7 +38,7 @@ object Notifier {
 
     /** Окно реакции: через 5 минут уведомление убирается из шторки. */
     const val REACTION_MS = 5 * 60 * 1000L
-    const val SNOOZE_MS = 10 * 60 * 1000L
+    fun snoozeMs(c: Context): Long = NotifTexts.snoozeMin(c) * 60 * 1000L
 
     // Номер уведомления отдельного таймера. Номера срабатываний — это id из базы (они меньше).
     const val TIMER_NOTIF_ID = Int.MAX_VALUE
@@ -74,6 +74,24 @@ object Notifier {
         )
     }
 
+    /** Свой канал под каждую мелодию: Android запоминает звук канала, поэтому для новой мелодии нужен новый канал. */
+    private fun alarmChannel(c: Context, soundUri: String): String {
+        if (soundUri.isBlank()) return CH_ALARMS
+        val id = "alarm_" + soundUri.hashCode().toUInt().toString(16)
+        val nm = notificationManager(c)
+        if (nm.getNotificationChannel(id) == null) {
+            val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+            nm.createNotificationChannel(
+                NotificationChannel(id, "Будильник: своя мелодия", NotificationManager.IMPORTANCE_HIGH).apply {
+                    setSound(Uri.parse(soundUri), attrs)
+                    enableVibration(true)
+                }
+            )
+        }
+        return id
+    }
+
     private fun hm(millis: Long) = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(millis))
 
     private fun openApp(c: Context): PendingIntent = PendingIntent.getActivity(
@@ -102,7 +120,7 @@ object Notifier {
     fun showTask(c: Context, o: OccView, next: OccView?) {
         if (!canPost(c)) return
         val tx = NotifTexts.get(c)
-        val b = NotificationCompat.Builder(c, if (o.alarm) CH_ALARMS else CH_TASKS)
+        val b = NotificationCompat.Builder(c, if (o.alarm) alarmChannel(c, o.soundUri) else CH_TASKS)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle(o.title)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -110,7 +128,9 @@ object Notifier {
             .setAutoCancel(false)
             .setContentIntent(openApp(c))
             .addAction(0, "✓ Выполнено", action(c, Receivers.ACT_DONE, o.id))
-            .addAction(0, "Отложить на 10 мин", action(c, Receivers.ACT_SNOOZE, o.id))
+            .addAction(0, "Отложить на ${NotifTexts.snoozeMin(c)} мин", action(c, Receivers.ACT_SNOOZE, o.id))
+        // Обычной задаче с таймером — третья кнопка: таймер запускается только по нажатию
+        if (!o.alarm && o.timerSec > 0) b.addAction(0, "⏱ Начать таймер", action(c, Receivers.ACT_START_TIMER, o.id))
 
         if (o.alarm && o.timerSec > 0) {
             val windowMs = o.timerSec * 1000L
@@ -120,18 +140,21 @@ object Notifier {
             b.setContentText(line1)
                 .setStyle(NotificationCompat.BigTextStyle().bigText("$line1\n$line2"))
                 .setCategory(NotificationCompat.CATEGORY_ALARM)
-                .setSubText("осталось")
+                .setSubText("Будильник · осталось")
                 .setWhen(end).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
                 .setTimeoutAfter(windowMs)          // когда таймер вышел, уведомление убирается
         } else {
             val nextLine = next?.let { "Следующее: ${it.title} — ${hm(it.dueMillis)}" }
             b.setContentText(nextLine ?: tx.task)
-                .setSubText(hm(o.dueMillis))
+                .setSubText("Ежедневные задачи · " + hm(o.dueMillis))
                 .setStyle(NotificationCompat.BigTextStyle().bigText(listOfNotNull(tx.task, nextLine).joinToString("\n")))
                 .setCategory(NotificationCompat.CATEGORY_REMINDER)
                 .setTimeoutAfter(REACTION_MS)       // страховка: исчезнет через 5 минут даже если приложение не проснётся
         }
-        notificationManager(c).notify(o.id.toInt(), b.build())
+        val n = b.build()
+        // Будильник звонит по кругу, пока его не выключат или не кончится таймер
+        if (o.alarm) n.flags = n.flags or Notification.FLAG_INSISTENT
+        notificationManager(c).notify(o.id.toInt(), n)
     }
 
     /**
@@ -157,6 +180,39 @@ object Notifier {
     }
 
     fun cancel(c: Context, occId: Long) = notificationManager(c).cancel(occId.toInt())
+
+    /** Нажата «Начать таймер»: идёт обратный отсчёт (считает сама система), можно сразу нажать «Выполнено». */
+    fun showTaskTimerRunning(c: Context, o: OccView, endMillis: Long) {
+        if (!canPost(c)) return
+        val b = NotificationCompat.Builder(c, CH_COUNTDOWN)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle(o.title)
+            .setContentText("Таймер идёт")
+            .setSubText("Ежедневные задачи · осталось")
+            .setContentIntent(openApp(c))
+            .setOnlyAlertOnce(true)
+            .setOngoing(true)
+            .setWhen(endMillis).setUsesChronometer(true).setChronometerCountDown(true)
+            .addAction(0, "✓ Выполнено", action(c, Receivers.ACT_DONE, o.id))
+        notificationManager(c).notify(o.id.toInt(), b.build())
+    }
+
+    /** Таймер задачи закончился, а задача ещё не выполнена: снова «Выполнено» и «Отложить». */
+    fun showTaskTimerFinished(c: Context, o: OccView) {
+        if (!canPost(c)) return
+        val b = NotificationCompat.Builder(c, CH_TASKS)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle(o.title)
+            .setContentText(NotifTexts.get(c).actionTimerEnd)
+            .setSubText("Ежедневные задачи")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setContentIntent(openApp(c))
+            .setTimeoutAfter(REACTION_MS)
+            .addAction(0, "✓ Выполнено", action(c, Receivers.ACT_DONE, o.id))
+            .addAction(0, "Отложить на ${NotifTexts.snoozeMin(c)} мин", action(c, Receivers.ACT_SNOOZE, o.id))
+        notificationManager(c).notify(o.id.toInt(), b.build())
+    }
 
     /** Таймер действия закончился. */
     fun showActionTimerEnd(c: Context, occId: Long, title: String) {

@@ -51,6 +51,10 @@ object NotifTexts {
             .apply()
     }
 
+    /** На сколько минут откладывается задача кнопкой «Отложить» (по умолчанию 10). */
+    fun snoozeMin(c: Context): Int = prefs(c).getInt("snoozeMin", 10).coerceIn(1, 180)
+    fun setSnoozeMin(c: Context, m: Int) { prefs(c).edit().putInt("snoozeMin", m.coerceIn(1, 180)).apply() }
+
     /** Подставляет время вместо {время}. */
     fun fill(template: String, millis: Long): String =
         template.replace("{время}", SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(millis)))

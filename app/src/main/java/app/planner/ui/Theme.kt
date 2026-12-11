@@ -24,26 +24,29 @@ class PanelColors(
     val homeText: Color,      // текст на главном экране (поверх картинки)
     val iconBody: Color,      // значки на плитках: корпус
     val iconShade: Color,     // значки: тёмные части
-    val iconAccent: Color     // значки: яркие части
+    val iconAccent: Color,    // значки: яркие части
+    val iconOutline: Color? = null,   // контур значков (самый тёмный цвет темы); null — без контура
+    val tilesBottom: Boolean = false, // кнопки главного экрана прижаты к низу, чтобы был виден фон
+    val englishLabels: Boolean = false // подписи плиток по-английски
 )
 
 private fun pc(
     bg: Long, text: Long, accent: Long, surface: Long, dark: Boolean, homeText: Long,
-    body: Long, shade: Long, ico: Long
+    body: Long, shade: Long, ico: Long, outline: Long? = null, bottom: Boolean = false, english: Boolean = false
 ) = PanelColors(
     background = Color(bg), line = Color(accent), tileTop = Color(body), tileBottom = Color(body),
     tileEdge = Color(shade), accent = Color(accent), ink = Color(0xFF1E1B26), text = Color(text),
     surface = Color(surface), dark = dark, homeText = Color(homeText),
-    iconBody = Color(body), iconShade = Color(shade), iconAccent = Color(ico)
+    iconBody = Color(body), iconShade = Color(shade), iconAccent = Color(ico),
+    iconOutline = outline?.let { Color(it) }, tilesBottom = bottom, englishLabels = english
 )
 
 fun panelFor(t: AppTheme): PanelColors = when (t) {
-    AppTheme.FRUTIGER -> pc(0xFFEAE6E2, 0xFF2A2724, 0xFFE0560A, 0xFFF8E6D6, false, 0xFFFFFFFF, 0xFFF1F1F1, 0xFF3B3B3F, 0xFFFF7A1A)
-    AppTheme.CYAN_ORANGE -> pc(0xFF0E2B2B, 0xFFF1EBDD, 0xFFD9621F, 0xFF1A3D3C, true, 0xFFFFFFFF, 0xFFF4E6C8, 0xFF2F6B63, 0xFFEE6A2A)
-    AppTheme.PASTEL -> pc(0xFFF3EAE2, 0xFF3A3A33, 0xFFC0602A, 0xFFFBEFE3, false, 0xFF35352F, 0xFFFAF1DC, 0xFF6F7A66, 0xFFE8873F)
-    AppTheme.SUCCULENT -> pc(0xFF3F4A47, 0xFFF0EEEC, 0xFFA9557F, 0xFF55625E, true, 0xFFFFFFFF, 0xFFEFEAEA, 0xFF6E8A80, 0xFFC987A9)
-    AppTheme.STAR_DREAM -> pc(0xFF1D1A3A, 0xFFF2EBFA, 0xFFD2563F, 0xFF2C2650, true, 0xFFFFFFFF, 0xFFF1E4F3, 0xFF4B3F8F, 0xFFFF8A7A)
-    AppTheme.RETRO_POOL -> pc(0xFF0B2A4A, 0xFFEAF6FF, 0xFFC42E96, 0xFF12395E, true, 0xFFFFFFFF, 0xFFDDEBFF, 0xFF23427F, 0xFFFF4FC0)
+    AppTheme.FRUTIGER -> pc(0xFFEAE6E2, 0xFF2A2724, 0xFFE0560A, 0xFFF8E6D6, false, 0xFFFFFFFF, 0xFFF1F1F1, 0xFF3B3B3F, 0xFFFF7A1A, outline = 0xFF3B3B3F, english = true)
+    AppTheme.CYAN_ORANGE -> pc(0xFF0E2B2B, 0xFFF1EBDD, 0xFFD9621F, 0xFF1A3D3C, true, 0xFFFFFFFF, 0xFFF4E6C8, 0xFF2F6B63, 0xFFEE6A2A, outline = 0xFF3B3F42, bottom = true)
+    AppTheme.SUCCULENT -> pc(0xFF3F4A47, 0xFFF0EEEC, 0xFFA9557F, 0xFF55625E, true, 0xFFFFFFFF, 0xFFEFEAEA, 0xFF6E8A80, 0xFFD9A3BE, bottom = true)
+    AppTheme.STAR_DREAM -> pc(0xFF2E1A2A, 0xFFFFF0E4, 0xFFE8641E, 0xFF45263A, true, 0xFFFFFFFF, 0xFFFFE6D2, 0xFF9A4A2A, 0xFFFF9A4A)
+    AppTheme.RETRO_POOL -> pc(0xFF0B2A4A, 0xFFEAF6FF, 0xFFC42E96, 0xFF12395E, true, 0xFFFFFFFF, 0xFFDDEBFF, 0xFF23427F, 0xFFFF4FC0, bottom = true)
     AppTheme.PURPLE_SKY -> pc(0xFF0F0A1E, 0xFFEDE7FA, 0xFF8348CF, 0xFF21183A, true, 0xFFFFFFFF, 0xFFD8CBF2, 0xFF4B2F8A, 0xFF9B5BE8)
 }
 

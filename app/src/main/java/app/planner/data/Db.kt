@@ -20,7 +20,8 @@ data class TaskEntity(
     val intervalDays: Int = 0,
     val hour: Int = 8,
     val minute: Int = 0,
-    val startEpochDay: Long = 0
+    val startEpochDay: Long = 0,
+    val soundUri: String = ""          // мелодия будильника; пусто — стандартная системная
 ) {
     fun rule() = RepeatRule(repeatType, weekMask, intervalDays, hour, minute, startEpochDay)
 }
@@ -145,13 +146,14 @@ data class OccView(
     val timerSec: Int,
     val notify: Boolean,
     val alarm: Boolean,
-    val repeatType: Int
+    val repeatType: Int,
+    val soundUri: String = ""
 )
 
 private const val VIEW_SELECT =
     "SELECT o.id AS id, o.taskId AS taskId, t.title AS title, o.dueMillis AS dueMillis, o.status AS status, " +
     "o.doneAtMillis AS doneAtMillis, t.timerSec AS timerSec, t.notify AS notify, t.alarm AS alarm, " +
-    "t.repeatType AS repeatType FROM occurrence o JOIN task t ON t.id = o.taskId "
+    "t.repeatType AS repeatType, t.soundUri AS soundUri FROM occurrence o JOIN task t ON t.id = o.taskId "
 
 @Dao
 interface TaskDao {
@@ -269,7 +271,9 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
 @Entity(tableName = "note_folder")
 data class NoteFolderEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val name: String
+    val name: String,
+    val parentId: Long = 0,       // 0 — папка лежит в корне; иначе номер папки, в которую она вложена
+    val colorIdx: Int = -1        // -1 — без цвета
 )
 
 /** Заметка. folderId = 0 — без папки; colorIdx = -1 — без цвета. */
@@ -281,7 +285,8 @@ data class NoteEntity(
     val folderId: Long = 0,
     val pinned: Boolean = false,
     val colorIdx: Int = -1,
-    val updatedAt: Long = 0
+    val updatedAt: Long = 0,
+    val spans: String = ""            // форматирование текста, см. logic/Rich.kt
 )
 
 /** Фото или видео, прикреплённое к заметке. Файл лежит в закрытой папке приложения. */
@@ -312,10 +317,37 @@ interface NoteDao {
     @Query("SELECT * FROM note WHERE id = :id") suspend fun note(id: Long): NoteEntity?
     @Query("SELECT * FROM note_folder WHERE id = :id") suspend fun folder(id: Long): NoteFolderEntity?
     @Query("SELECT id FROM note WHERE folderId = :f") suspend fun idsIn(f: Long): List<Long>
-    @Query("UPDATE note SET folderId = 0 WHERE folderId = :f") suspend fun clearFolder(f: Long)
+    @Query("SELECT id FROM note_folder WHERE parentId = :f") suspend fun childFolderIds(f: Long): List<Long>
+    @Query("UPDATE note_folder SET parentId = :parent WHERE id IN (:ids)") suspend fun setFolderParent(ids: List<Long>, parent: Long)
     @Query("UPDATE note SET folderId = :f WHERE id IN (:ids)") suspend fun moveTo(ids: List<Long>, f: Long)
     @Query("SELECT * FROM note ORDER BY pinned DESC, updatedAt DESC") fun observeNotes(): Flow<List<NoteEntity>>
     @Query("SELECT * FROM note_folder ORDER BY name") fun observeFolders(): Flow<List<NoteFolderEntity>>
+}
+
+/** 8→9: мелодия будильника. */
+val MIGRATION_8_9 = object : Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `task` ADD COLUMN `soundUri` TEXT NOT NULL DEFAULT ''")
+    }
+}
+
+/** 7→8: форматирование заметок отдельно от текста, вложенные папки и цвет папки. */
+val MIGRATION_7_8 = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `note` ADD COLUMN `spans` TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE `note_folder` ADD COLUMN `parentId` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE `note_folder` ADD COLUMN `colorIdx` INTEGER NOT NULL DEFAULT -1")
+        // Заметки версий 0.10–0.12 хранили форматирование значками ** * #. Переводим их в новый вид.
+        val cur = db.query("SELECT `id`, `body` FROM `note`")
+        val rows = ArrayList<Pair<Long, String>>()
+        while (cur.moveToNext()) rows.add(cur.getLong(0) to cur.getString(1))
+        cur.close()
+        for ((id, body) in rows) {
+            if (!body.contains("*") && !body.contains("# ")) continue
+            val (plain, spans) = app.planner.logic.Rich.legacyToRich(body)
+            db.execSQL("UPDATE `note` SET `body` = ?, `spans` = ? WHERE `id` = ?", arrayOf<Any>(plain, app.planner.logic.Rich.encode(spans), id))
+        }
+    }
 }
 
 /** 6→7: фото и видео в заметках. */
@@ -360,7 +392,7 @@ val MIGRATION_4_5 = object : Migration(4, 5) {
         PresetEntity::class, PresetItemEntity::class, PresetRunEntity::class, RunTaskEntity::class,
         NoteEntity::class, NoteFolderEntity::class, MediaEntity::class
     ],
-    version = 7, exportSchema = false
+    version = 9, exportSchema = false
 )
 abstract class AppDb : RoomDatabase() {
     abstract fun tasks(): TaskDao
@@ -374,7 +406,7 @@ abstract class AppDb : RoomDatabase() {
             inst ?: Room.databaseBuilder(c.applicationContext, AppDb::class.java, "planner.db")
                 // Версия 1 была пустой заготовкой без данных, поэтому её можно пересоздать.
                 // С версии 2 любые изменения таблиц будут идти через миграции без потери задач.
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
                 .fallbackToDestructiveMigrationFrom(1)
                 .build().also { inst = it }
         }

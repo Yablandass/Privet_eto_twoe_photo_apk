@@ -1,8 +1,5 @@
 package app.planner.ui
 
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.media.MediaMetadataRetriever
 import android.util.LruCache
 import android.widget.MediaController
 import android.widget.VideoView
@@ -33,40 +30,20 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.planner.data.MediaEntity
+import app.planner.data.MediaThumbs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** Небольшая память для уже загруженных превью, чтобы список не мигал при прокрутке. */
 private object ThumbCache : LruCache<String, ImageBitmap>(24)
 
-/** Картинка уменьшается при чтении (inSampleSize), чтобы большие фото не съедали память. */
-private fun decodeImage(path: String, maxDim: Int): Bitmap? {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(path, bounds)
-    var sample = 1
-    while (bounds.outWidth / (sample * 2) >= maxDim || bounds.outHeight / (sample * 2) >= maxDim) sample *= 2
-    return BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
-}
-
-private fun decodeVideoFrame(path: String): Bitmap? {
-    val r = MediaMetadataRetriever()
-    return try {
-        r.setDataSource(path)
-        r.getFrameAtTime(0)
-    } catch (e: Exception) {
-        null
-    } finally {
-        try { r.release() } catch (e: Exception) { }
-    }
-}
-
 @Composable
-private fun rememberThumb(m: MediaEntity, maxDim: Int): ImageBitmap? {
-    val key = m.path + "@" + maxDim
+private fun rememberThumb(m: MediaEntity, full: Boolean): ImageBitmap? {
+    val key = m.path + if (full) "@full" else "@thumb"
     val bmp by produceState<ImageBitmap?>(ThumbCache.get(key), key) {
         if (value == null) {
             value = withContext(Dispatchers.IO) {
-                val b = if (m.video) decodeVideoFrame(m.path) else decodeImage(m.path, maxDim)
+                val b = if (full && !m.video) MediaThumbs.decodeImage(m.path, 2048) else MediaThumbs.load(m.path, m.video)
                 b?.asImageBitmap()?.also { ThumbCache.put(key, it) }
             }
         }
@@ -80,7 +57,7 @@ private fun rememberThumb(m: MediaEntity, maxDim: Int): ImageBitmap? {
  */
 @Composable
 fun MediaThumb(m: MediaEntity, modifier: Modifier = Modifier, square: Boolean = true, onClick: () -> Unit) {
-    val bmp = rememberThumb(m, 1080)
+    val bmp = rememberThumb(m, false)
     val shape = RoundedCornerShape(14.dp)
     val sized = if (!square && bmp != null) {
         modifier.fillMaxWidth().aspectRatio((bmp.width.toFloat() / bmp.height).coerceIn(0.6f, 2f))
@@ -118,7 +95,7 @@ fun MediaViewer(m: MediaEntity, onClose: () -> Unit) {
                     onRelease = { it.stopPlayback() }
                 )
             } else {
-                val bmp = rememberThumb(m, 2048)
+                val bmp = rememberThumb(m, true)
                 bmp?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
             }
             TextButton(onClick = onClose, modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding()) {

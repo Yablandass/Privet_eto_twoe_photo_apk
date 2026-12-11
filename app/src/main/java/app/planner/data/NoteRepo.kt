@@ -8,7 +8,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 
-class FolderSnapshot(val folder: NoteFolderEntity, val noteIds: List<Long>)
+class FolderSnapshot(val folder: NoteFolderEntity, val childFolderIds: List<Long>, val noteIds: List<Long>)
 
 /** Заметки и папки. Удаление возвращает копию, чтобы его можно было отменить кнопкой Undo. */
 class NoteRepo(private val c: Context) {
@@ -29,21 +29,28 @@ class NoteRepo(private val c: Context) {
 
     suspend fun saveFolder(f: NoteFolderEntity): Long = dao.putFolder(f)
 
-    /** Удалить папку. Заметки из неё не удаляются, а становятся «без папки». */
+    /**
+     * Удалить папку. Всё, что в ней лежало (вложенные папки и заметки), не удаляется,
+     * а поднимается на уровень выше — как при удалении папки в проводнике, если оставить содержимое.
+     */
     suspend fun deleteFolder(id: Long): FolderSnapshot? {
         val f = dao.folder(id) ?: return null
+        val kids = dao.childFolderIds(id)
         val ids = dao.idsIn(id)
-        dao.clearFolder(id)
+        if (kids.isNotEmpty()) dao.setFolderParent(kids, f.parentId)
+        if (ids.isNotEmpty()) dao.moveTo(ids, f.parentId)
         dao.deleteFolder(id)
-        return FolderSnapshot(f, ids)
+        return FolderSnapshot(f, kids, ids)
     }
 
     suspend fun restoreFolder(s: FolderSnapshot) {
         dao.putFolder(s.folder)
+        if (s.childFolderIds.isNotEmpty()) dao.setFolderParent(s.childFolderIds, s.folder.id)
         if (s.noteIds.isNotEmpty()) dao.moveTo(s.noteIds, s.folder.id)
     }
 
-    suspend fun renameFolder(old: NoteFolderEntity, name: String) { dao.putFolder(old.copy(name = name)) }
+    /** Сохранить изменённую папку целиком (название, цвет, место). Для отмены — вызвать с прежней копией. */
+    suspend fun updateFolder(f: NoteFolderEntity) { dao.putFolder(f) }
 
     // ---------- Фото и видео ----------
 
@@ -86,6 +93,7 @@ class NoteRepo(private val c: Context) {
             f.delete()
             return@withContext null
         }
+        MediaThumbs.load(f.absolutePath, video)   // сразу готовим превью, чтобы список открывался быстро
         MediaEntity(noteId = 0, path = f.absolutePath, video = video, addedAt = System.currentTimeMillis())
     }
 
@@ -101,7 +109,7 @@ class NoteRepo(private val c: Context) {
     /** Уборка при запуске: вложения удалённых заметок и файлы, на которые никто не ссылается. */
     suspend fun cleanup() = withContext(Dispatchers.IO) {
         dao.deleteOrphanMedia()
-        val used = dao.allMedia().map { it.path }.toSet()
+        val used = dao.allMedia().flatMap { listOf(it.path, it.path + ".t.jpg") }.toSet()
         File(c.filesDir, "media").listFiles()?.forEach { if (it.absolutePath !in used) it.delete() }
     }
 }

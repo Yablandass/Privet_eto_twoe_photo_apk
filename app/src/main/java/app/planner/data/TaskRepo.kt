@@ -79,7 +79,7 @@ class TaskRepo(private val c: Context) {
         dao.setStatus(occId, Status.DONE, now)
         cancelSignals(occId)
         // У будильника таймер уже был окном реакции, второй раз его не запускаем
-        if (v.timerSec > 0 && !v.alarm) {
+        if (v.timerSec > 0 && !v.alarm && !fromNotification) {
             val end = now + v.timerSec * 1000L
             Scheduler.setAt(c, occId, end, Receivers.ACT_ACTION_TIMER_END, false)
             Notifier.showDone(c, v, end)
@@ -148,18 +148,34 @@ class TaskRepo(private val c: Context) {
         }
     }
 
-    suspend fun onActionTimerEnd(occId: Long) {
+    /** Нажата «Начать таймер» в уведомлении: окно реакции заменяется таймером задачи. */
+    suspend fun startTimer(occId: Long) {
         val v = dao.view(occId) ?: return
-        Notifier.showActionTimerEnd(c, occId, v.title)
+        if (v.timerSec <= 0 || v.alarm) return
+        if (v.status != Status.PENDING && v.status != Status.SNOOZED) return
+        Scheduler.cancel(c, Receivers.ACT_TIMEOUT, occId)
+        val end = System.currentTimeMillis() + v.timerSec * 1000L
+        Scheduler.setAt(c, occId, end, Receivers.ACT_ACTION_TIMER_END, false)
+        Notifier.showTaskTimerRunning(c, v, end)
     }
 
-    /** Отложить на 10 минут: то же срабатывание зазвонит снова. */
+    suspend fun onActionTimerEnd(occId: Long) {
+        val v = dao.view(occId) ?: return
+        if (v.status == Status.DONE) {
+            Notifier.showActionTimerEnd(c, occId, v.title)       // таймер после «Выполнено»
+        } else if (v.status == Status.PENDING || v.status == Status.SNOOZED) {
+            Notifier.showTaskTimerFinished(c, v)                  // таймер запущен кнопкой: спрашиваем «Выполнено / Отложить»
+            Scheduler.setAt(c, occId, System.currentTimeMillis() + Notifier.REACTION_MS, Receivers.ACT_TIMEOUT, false)
+        }
+    }
+
+    /** Отложить (время берётся из настроек): то же срабатывание зазвонит снова. */
     suspend fun snooze(occId: Long) {
         val v = dao.view(occId) ?: return
         dao.setStatus(occId, Status.SNOOZED, null)
         Scheduler.cancel(c, Receivers.ACT_TIMEOUT, occId)
         Notifier.cancel(c, occId)
-        Scheduler.setAt(c, occId, System.currentTimeMillis() + Notifier.SNOOZE_MS, Receivers.ACT_FIRE, v.alarm)
+        Scheduler.setAt(c, occId, System.currentTimeMillis() + Notifier.snoozeMs(c), Receivers.ACT_FIRE, v.alarm)
     }
 
     /** Пропустить вручную. */

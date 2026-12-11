@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import app.planner.logic.Rich
 import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -17,17 +18,13 @@ class ExportNote(val note: NoteEntity, val folder: String?, val media: List<Medi
 object NoteExport {
     private fun stamp(ms: Long): String = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale("ru")).format(Date(ms))
 
-    /** Текст без значков форматирования, но с «•», «☐» и «☑». */
-    private fun plain(s: String): String =
-        s.split("\n").joinToString("\n") { it.removePrefix("# ") }.replace("**", "").replace("*", "")
-
     fun txt(list: List<ExportNote>): String = buildString {
         list.forEachIndexed { i, e ->
             if (i > 0) append("\n\n==============================\n\n")
             append(e.note.title.ifBlank { "Без названия" }).append('\n')
             val meta = listOfNotNull(e.folder?.let { "Папка: $it" }, "Изменено: " + stamp(e.note.updatedAt)).joinToString(" · ")
             append(meta).append("\n\n")
-            append(plain(e.note.body))
+            append(e.note.body)
             if (e.media.isNotEmpty()) {
                 val photos = e.media.count { !it.video }
                 val videos = e.media.count { it.video }
@@ -39,11 +36,6 @@ object NoteExport {
 
     private fun esc(s: String): String =
         s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
-
-    private val BOLD = Regex("\\*\\*(.+?)\\*\\*")
-    private val ITAL = Regex("\\*(.+?)\\*")
-
-    private fun inline(s: String): String = esc(s).replace(BOLD, "<b>$1</b>").replace(ITAL, "<i>$1</i>")
 
     /** Фото уменьшается до 1280 пикселей и встраивается в страницу, чтобы файл открывался сам по себе. */
     private fun imageData(path: String): String? {
@@ -71,14 +63,21 @@ object NoteExport {
                 append("<article><h1>").append(esc(e.note.title.ifBlank { "Без названия" })).append("</h1>")
                 val meta = listOfNotNull(e.folder?.let { "Папка: " + esc(it) }, "Изменено: " + stamp(e.note.updatedAt)).joinToString(" · ")
                 append("<div class=\"meta\">").append(meta).append("</div>")
-                for (line in e.note.body.split("\n")) {
+                val body = e.note.body
+                val spans = Rich.parse(e.note.spans)
+                var off = 0
+                for (line in body.split("\n")) {
+                    val ls = off
+                    val le = ls + line.length
+                    off = le + 1
+                    val isHeading = line.isNotEmpty() && spans.any { it.type == 'h' && it.start <= ls && it.end >= le }
                     when {
-                        line.startsWith("☐ ") -> append("<p>☐ ").append(inline(line.substring(2))).append("</p>")
-                        line.startsWith("☑ ") -> append("<p class=\"done\">☑ ").append(inline(line.substring(2))).append("</p>")
-                        line.startsWith("• ") -> append("<p>• ").append(inline(line.substring(2))).append("</p>")
-                        line.startsWith("# ") -> append("<h2>").append(inline(line.substring(2))).append("</h2>")
-                        line.isBlank() -> append("<br>")
-                        else -> append("<p>").append(inline(line)).append("</p>")
+                        line.isEmpty() -> append("<br>")
+                        line.startsWith("☐ ") -> append("<p>☐ ").append(Rich.htmlRange(body, spans, ls + 2, le)).append("</p>")
+                        line.startsWith("☑ ") -> append("<p class=\"done\">☑ ").append(Rich.htmlRange(body, spans, ls + 2, le)).append("</p>")
+                        line.startsWith("• ") -> append("<p>• ").append(Rich.htmlRange(body, spans, ls + 2, le)).append("</p>")
+                        isHeading -> append("<h2>").append(Rich.htmlRange(body, spans, ls, le, headingAsBold = false)).append("</h2>")
+                        else -> append("<p>").append(Rich.htmlRange(body, spans, ls, le)).append("</p>")
                     }
                 }
                 var videos = 0
