@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -118,68 +119,33 @@ private fun DrawScope.bubble(c: Offset, r: Float, shimmer: Float, tint: Color) {
     drawCircle(color = Color.White.copy(alpha = 0.35f + 0.35f * shimmer), radius = r * 0.2f, center = Offset(c.x - r * 0.35f, c.y - r * 0.4f))
 }
 
-// ---------- 1. Frutiger Aero (оранжевая): стеклянные оранжевые трубки с петлями и пузырьки ----------
-
-/** Одна «стеклянная трубка»: контур из кусочков Безье с лёгким покачиванием. segs — по 8 чисел (доли экрана). */
-private fun DrawScope.tube(segs: List<FloatArray>, width: Float, t: Float, k: Int, shift: Float) {
-    val w = size.width; val h = size.height
-    fun pt(x: Float, y: Float, i: Int) = Offset(
-        w * x + px(5f) * ph(t, k, 0.13f * i), h * y + px(7f) * ph(t, k + 1, 0.21f * i)
-    )
-    val path = Path()
-    var n = 0
-    segs.forEachIndexed { si, g ->
-        if (si == 0) { val p0 = pt(g[0], g[1], n++); path.moveTo(p0.x, p0.y) }
-        val a = pt(g[2], g[3], n++); val b = pt(g[4], g[5], n++); val c = pt(g[6], g[7], n++)
-        path.cubicTo(a.x, a.y, b.x, b.y, c.x, c.y)
-    }
-    val round = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    // мягкая тень и свечение
-    drawPath(path, Color(0xFF7A3A10).copy(alpha = 0.22f), style = Stroke(width * 1.25f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-    // тело трубки: переливающийся оранжевый
-    val body = Brush.linearGradient(
-        listOf(Color(0xFFFFB066), Color(0xFFFF6A00), Color(0xFFFF9A3C), Color(0xFFE85A00)),
-        start = Offset(shift, 0f), end = Offset(w + shift, h)
-    )
-    drawPath(path, body, style = round)
-    // светлая сердцевина и блик — стекло
-    drawPath(path, Color(0xFFFFD2A0).copy(alpha = 0.38f), style = Stroke(width * 0.55f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-    translate(-width * 0.18f, -width * 0.2f) {
-        drawPath(path, Color.White.copy(alpha = 0.45f + 0.15f * ph(t, 4, k * 0.3f)),
-            style = Stroke(width * 0.12f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-    }
-}
+// ---------- 1. Frutiger Aero (оранжевая): первоначальный фон: жидкая лента и покачивающиеся пузырьки ----------
 
 private fun DrawScope.frutiger(t: Float) {
     val w = size.width; val h = size.height
-    // серебристо-серый «металлический» фон
-    drawRect(brush = Brush.verticalGradient(0f to Color(0xFFC3C5C9), 0.5f to Color(0xFFA7AAAF), 1f to Color(0xFFBDBFC3)))
-    drawRect(brush = Brush.linearGradient(
-        listOf(Color.Transparent, Color.White.copy(alpha = 0.22f), Color.Transparent),
-        start = Offset(0f, h * 0.2f), end = Offset(w, h * 0.5f)))
-    val shift = w * 0.25f * ph(t, 3)
-    // сверху: S-образная трубка с петлёй
-    tube(listOf(
-        floatArrayOf(0.60f, -0.04f, 0.20f, 0.06f, 0.95f, 0.20f, 0.62f, 0.22f),
-        floatArrayOf(0.62f, 0.22f, 0.30f, 0.24f, 0.50f, 0.02f, 0.86f, 0.12f),
-        floatArrayOf(0.86f, 0.12f, 1.10f, 0.19f, 1.05f, 0.30f, 0.80f, 0.31f)
-    ), px(34f), t, 5, shift)
-    // справа: стеклянная петля
-    tube(listOf(
-        floatArrayOf(1.05f, 0.40f, 0.70f, 0.36f, 0.66f, 0.62f, 0.92f, 0.62f),
-        floatArrayOf(0.92f, 0.62f, 1.12f, 0.62f, 1.10f, 0.44f, 0.84f, 0.46f)
-    ), px(30f), t, 6, shift)
-    // снизу слева: большой завиток
-    tube(listOf(
-        floatArrayOf(-0.08f, 0.66f, 0.30f, 0.60f, 0.55f, 0.78f, 0.36f, 0.90f),
-        floatArrayOf(0.36f, 0.90f, 0.18f, 1.02f, -0.02f, 0.92f, 0.12f, 0.80f),
-        floatArrayOf(0.12f, 0.80f, 0.22f, 0.72f, 0.40f, 0.74f, 0.52f, 0.86f)
-    ), px(36f), t, 7, shift)
-    // снизу справа: небольшой завиток
-    tube(listOf(
-        floatArrayOf(1.08f, 0.84f, 0.80f, 0.80f, 0.62f, 0.96f, 0.78f, 1.04f),
-        floatArrayOf(0.78f, 1.04f, 0.92f, 1.10f, 1.00f, 0.96f, 0.90f, 0.92f)
-    ), px(28f), t, 8, shift)
+    drawRect(brush = Brush.verticalGradient(0f to Color(0xFFB9BBBF), 0.5f to Color(0xFF9FA2A7), 1f to Color(0xFFB6B8BC)))
+    for (i in 0 until 3) {
+        val a = ph(t, 5 + i, i * 0.31f)
+        val b = ph(t, 7 - i, i * 0.17f)
+        val oy = h * 0.19f * i
+        val path = Path().apply {
+            moveTo(w * (0.72f + 0.06f * a), -px(30f) + oy * 0.2f)
+            cubicTo(w * (1.10f + 0.08f * b), h * 0.10f + oy, w * (0.30f + 0.10f * a), h * (0.20f + 0.03f * b) + oy, w * (0.58f + 0.06f * b), h * 0.34f + oy)
+            cubicTo(w * 0.90f, h * (0.46f + 0.03f * a) + oy, w * (0.12f + 0.05f * b), h * 0.60f + oy, -px(30f), h * (0.70f + 0.03f * a) + oy)
+        }
+        val shift = w * 0.3f * ph(t, 3, i * 0.2f)
+        val liquid = Brush.linearGradient(
+            listOf(Color(0xFFFFC080), Color(0xFFFF6A00), Color(0xFFFFA24D), Color(0xFFFF7A1A)),
+            start = Offset(shift, 0f), end = Offset(w + shift, h)
+        )
+        val width = px(70f - i * 14f)
+        drawPath(path, Color(0xFFFF7A1A).copy(alpha = 0.18f), style = Stroke(width * 1.5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawPath(path, liquid, style = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        rotate(0f) {
+            drawPath(path, Color.White.copy(alpha = 0.35f + 0.15f * ph(t, 4, i * 0.3f)),
+                style = Stroke(width * 0.16f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+    }
     val tint = Color(0xFFFF8A2A)
     val xs = floatArrayOf(0.34f, 0.40f, 0.05f, 0.92f, 0.10f, 0.88f, 0.55f)
     val ys = floatArrayOf(0.07f, 0.10f, 0.28f, 0.70f, 0.74f, 0.45f, 0.93f)
@@ -326,7 +292,7 @@ private fun DrawScope.succulent(t: Float) {
     }
 }
 
-// ---------- 5. Звёздная мечта: густые тёмно-оранжевые облака качаются, посередине небо, звёзды плывут очень медленно ----------
+// ---------- 5. Облачный закат: густые тёмно-оранжевые облака качаются, посередине небо, звёзды плывут очень медленно ----------
 
 /** Ряд облачных «шапок», плотно налезающих друг на друга. Ряд медленно плывёт и качается. */
 private fun DrawScope.cloudRow(yFrac: Float, r: Float, t: Float, dir: Int, k: Int, base: Color, light: Color) {
@@ -361,10 +327,11 @@ private fun DrawScope.starDream(t: Float, stars: List<Star>) {
         drawCircle(Color(0xFFFFF1D6).copy(alpha = tw), r * 0.7f, Offset(x, y))
     }
     // верхний облачный пояс (дальние ряды темнее)
-    cloudRow(0.02f, w * 0.20f, t, 1, 0, Color(0xFF4A1C12), Color(0xFF6A2A16))
-    cloudRow(0.09f, w * 0.19f, t, -1, 1, Color(0xFF5A2314), Color(0xFF7E3418))
-    cloudRow(0.16f, w * 0.18f, t, 1, 2, Color(0xFF6E2C14), Color(0xFF93421C))
-    cloudRow(0.23f, w * 0.17f, t, -1, 3, Color(0xFF86361A), Color(0xFFAD5222))
+    // самые верхние облака светлее (как нижние), к просвету неба темнее
+    cloudRow(0.02f, w * 0.20f, t, 1, 0, Color(0xFFB8602A), Color(0xFFDE8A3C))
+    cloudRow(0.09f, w * 0.19f, t, -1, 1, Color(0xFF9A4A22), Color(0xFFC06C2E))
+    cloudRow(0.16f, w * 0.18f, t, 1, 2, Color(0xFF7E3A1A), Color(0xFFA25A26))
+    cloudRow(0.23f, w * 0.17f, t, -1, 3, Color(0xFF662C14), Color(0xFF874420))
     // нижний облачный пояс (ближе — светлее)
     cloudRow(0.62f, w * 0.20f, t, -1, 4, Color(0xFF6A2A14), Color(0xFF8E4018))
     cloudRow(0.70f, w * 0.21f, t, 1, 5, Color(0xFF7E3418), Color(0xFFA64F20))
@@ -388,73 +355,93 @@ private fun DrawScope.poly(c: Color, a: Offset, b: Offset, d: Offset, e: Offset,
 
 private fun DrawScope.retroPool(t: Float) {
     val w = size.width; val h = size.height
-    val sx = w / 941f; val sy = h / 1672f      // рисуем в координатах картинки-образца 941×1672
-    fun P(x: Float, y: Float) = Offset(x * sx, y * sy)
-    fun oval(c: Color, cx: Float, cy: Float, rx: Float, ry: Float) = drawOval(c, P(cx - rx, cy - ry), Size(rx * 2 * sx, ry * 2 * sy))
+    // одинаковый масштаб по обеим осям (иначе на длинных экранах всё вытягивается); лишнее место уходит вниз, на пол
+    val s = w / 941f
+    val dy = ((h - 1672f * s) * 0.35f).coerceAtLeast(0f)
+    fun P(x: Float, y: Float) = Offset(x * s, y * s + dy)
+    fun oval(c: Color, cx: Float, cy: Float, rx: Float, ry: Float) = drawOval(c, P(cx - rx, cy - ry), Size(rx * 2 * s, ry * 2 * s))
+    val floorY = 430f * s + dy
 
     // стена и пол
-    drawRect(brush = Brush.verticalGradient(0f to Color(0xFF0B3250), 0.25f to Color(0xFF0F4A66), 1f to Color(0xFF0F4A66)),
-        size = Size(w, 430f * sy))
+    drawRect(brush = Brush.verticalGradient(0f to Color(0xFF0B3250), 1f to Color(0xFF0F4A66), endY = floorY), size = Size(w, floorY))
     drawRect(brush = Brush.verticalGradient(
-        listOf(Color(0xFF176E89), Color(0xFF1E8EA0), Color(0xFF2AA9B3)), startY = 430f * sy, endY = h),
-        topLeft = P(0f, 430f), size = Size(w, h - 430f * sy))
-    // плитка пола: линии сходятся к точке на горизонте
-    val grid = Color.White.copy(alpha = 0.12f)
-    for (k in 0..16) { val y = 430f + k * k * 4.6f + k * 14f; drawLine(grid, P(0f, y), P(941f, y), px(1.2f)) }
-    for (x0 in -1600..2500 step 230) drawLine(grid, P(470f, 380f), P(x0.toFloat(), 1672f), px(1.2f))
+        listOf(Color(0xFF176E89), Color(0xFF1E8EA0), Color(0xFF2AA9B3)), startY = floorY, endY = h),
+        topLeft = Offset(0f, floorY), size = Size(w, h - floorY))
+    // плитка только на полу: рисуем внутри прямоугольника пола, на стену она не заходит
+    clipRect(0f, floorY, w, h) {
+        val grid = Color.White.copy(alpha = 0.12f)
+        for (k in 0..18) { val y = 430f + k * k * 4.6f + k * 14f; drawLine(grid, P(0f, y), P(941f, y), px(1.2f)) }
+        for (x0 in -1600..2500 step 230) {
+            // линия идёт к точке схода (470; 300) и начинается ровно на границе стены и пола
+            val xTop = 470f + (x0 - 470f) * (430f - 300f) / (1672f - 300f)
+            drawLine(grid, P(xTop, 430f), P(x0.toFloat(), 1672f), px(1.2f))
+        }
+    }
 
     // потолочные светильники и конусы света
     fun lamp(x: Float, y: Float, depth: Float, half: Float) {
-        val cone = Path().apply { moveTo(x * sx, (y + 14f) * sy); lineTo((x - half) * sx, (y + depth) * sy); lineTo((x + half) * sx, (y + depth) * sy); close() }
-        drawPath(cone, Brush.verticalGradient(listOf(Color(0xFFF2D88A).copy(alpha = 0.42f), Color.Transparent), startY = y * sy, endY = (y + depth) * sy))
+        val cone = Path().apply { moveTo(P(x, y + 14f).x, P(x, y + 14f).y); lineTo(P(x - half, y + depth).x, P(x - half, y + depth).y); lineTo(P(x + half, y + depth).x, P(x + half, y + depth).y); close() }
+        drawPath(cone, Brush.verticalGradient(listOf(Color(0xFFF2D88A).copy(alpha = 0.42f), Color.Transparent), startY = P(0f, y).y, endY = P(0f, y + depth).y))
         poly(Color(0xFF0A2438), P(x - 28f, y - 20f), P(x + 28f, y - 20f), P(x + 22f, y + 8f), P(x - 22f, y + 8f))
         poly(Color(0xFFF2D88A), P(x - 20f, y + 8f), P(x + 20f, y + 8f), P(x + 16f, y + 14f), P(x - 16f, y + 14f))
     }
     lamp(385f, 20f, 190f, 80f); lamp(495f, 275f, 130f, 80f); lamp(850f, 275f, 130f, 80f)
 
-    // лежаки
-    val chair = Color(0xFF9FBBDE); val chairDark = Color(0xFF7B9AC8); val slat = Color(0xFF5E7CA8)
-    poly(chairDark, P(95f, 452f), P(178f, 438f), P(300f, 478f), P(292f, 500f), P(110f, 470f))
-    poly(chair, P(38f, 322f), P(130f, 310f), P(178f, 438f), P(88f, 452f))
-    for (i in 1..3) drawLine(slat, P(52f + i * 6f, 332f + i * 28f), P(132f + i * 14f, 320f + i * 28f), px(3f))
-    drawLine(slat, P(110f, 470f), P(112f, 528f), px(6f)); drawLine(slat, P(285f, 496f), P(287f, 530f), px(6f))
-    poly(chairDark, P(-20f, 520f), P(92f, 500f), P(192f, 528f), P(190f, 556f), P(-20f, 585f))
-    poly(chair, P(-20f, 360f), P(26f, 366f), P(92f, 500f), P(-20f, 522f))
-    for (i in 1..3) drawLine(slat, P(-10f, 380f + i * 34f), P(40f + i * 14f, 392f + i * 30f), px(3f))
-    drawLine(slat, P(150f, 540f), P(152f, 585f), px(6f))
+    // лежак: спинка и сиденье — параллелограммы, снизу тёмная боковая грань и ножки
+    val chair = Color(0xFF9FBBDE); val chairDark = Color(0xFF6E8DBA); val slat = Color(0xFF6F8EBB)
+    fun lounger(ax: Float, ay: Float) {   // (ax, ay) — левый верхний угол спинки
+        val bA = P(ax, ay); val bB = P(ax + 85f, ay - 12f); val bC = P(ax + 145f, ay + 122f); val bD = P(ax + 60f, ay + 134f)
+        val sE = P(ax + 265f, ay + 157f); val sF = P(ax + 182f, ay + 170f)
+        // боковая грань
+        poly(chairDark, P(ax + 60f, ay + 134f), P(ax + 145f, ay + 122f), P(ax + 145f, ay + 136f), P(ax + 60f, ay + 148f))
+        poly(chairDark, bD, bC, sE, sF)
+        poly(chairDark, P(ax + 182f, ay + 170f), P(ax + 265f, ay + 157f), P(ax + 265f, ay + 171f), P(ax + 182f, ay + 184f))
+        // ножки
+        drawLine(chairDark, P(ax + 80f, ay + 148f), P(ax + 82f, ay + 205f), 6f * s)
+        drawLine(chairDark, P(ax + 250f, ay + 172f), P(ax + 252f, ay + 208f), 6f * s)
+        // верх: спинка и сиденье, на спинке перекладины
+        poly(chair, bA, bB, bC, bD)
+        poly(chair, bD, bC, sE, sF)
+        for (i in 1..3) {
+            val f = i / 4f
+            drawLine(slat, Offset(bA.x + (bD.x - bA.x) * f, bA.y + (bD.y - bA.y) * f), Offset(bB.x + (bC.x - bB.x) * f, bB.y + (bC.y - bB.y) * f), 3f * s)
+        }
+    }
+    lounger(38f, 322f)
+    lounger(-62f, 372f)
 
     // столик с напитком
-    drawLine(Color(0xFF6E8DBA), P(250f, 405f), P(250f, 445f), px(6f))
+    drawLine(Color(0xFF6E8DBA), P(250f, 405f), P(250f, 445f), 6f * s)
     oval(Color(0xFF8FB2DB), 250f, 405f, 48f, 9f)
-    drawRect(Color(0xFF54B8E8).copy(alpha = 0.9f), P(235f, 350f), Size(33f * sx, 54f * sy))
-    drawLine(Color(0xFFFFA24D), P(256f, 352f), P(270f, 326f), px(4f))
+    drawRect(Color(0xFF54B8E8).copy(alpha = 0.9f), P(235f, 350f), Size(33f * s, 54f * s))
+    drawLine(Color(0xFFFFA24D), P(256f, 352f), P(270f, 326f), 4f * s)
 
     // растение в горшке, листья чуть качаются
     val base = P(365f, 392f)
     for ((ang, leaf) in listOf(-42f to Color(0xFF1F6B63), -16f to Color(0xFF2A7F72), 10f to Color(0xFF1F6B63), 36f to Color(0xFF2A7F72), 0f to Color(0xFF256F66))) {
         rotate(ang + 3f * ph(t, 5, ang / 90f), base) {
-            drawOval(leaf, Offset(base.x - 20f * sx, base.y - 120f * sy), Size(40f * sx, 125f * sy))
+            drawOval(leaf, Offset(base.x - 20f * s, base.y - 120f * s), Size(40f * s, 125f * s))
         }
     }
     poly(Color(0xFF7CA3D9), P(335f, 385f), P(397f, 385f), P(386f, 432f), P(346f, 432f))
 
-    // бассейн: борт со стенкой, вода
-    oval(Color(0xFF1D6A86), 715f, 600f, 345f, 190f)          // стенка борта (нижняя часть)
-    oval(Color(0xFF3F9AAE), 715f, 555f, 345f, 190f)          // верх борта
-    oval(Color(0xFF2B7F96), 722f, 552f, 305f, 160f)          // внутренняя кромка
-    val waterRect = Rect(P(722f - 292f, 548f - 150f), Size(584f * sx, 300f * sy))
-    val waterPath = Path().apply { addOval(waterRect) }
-    clipPath(waterPath) {
+    // бассейн: центр далеко справа, поэтому на экране видна примерно половина; остальное за краем
+    val pcx = 870f; val pcy = 560f
+    oval(Color(0xFF1D6A86), pcx, pcy + 48f, 490f, 188f)          // стенка борта
+    oval(Color(0xFF3F9AAE), pcx, pcy, 490f, 188f)                // верх борта
+    oval(Color(0xFF2B7F96), pcx + 6f, pcy - 4f, 440f, 156f)      // внутренняя кромка
+    val waterRect = Rect(P(pcx + 6f - 430f, pcy - 4f - 148f), Size(860f * s, 296f * s))
+    clipPath(Path().apply { addOval(waterRect) }) {
         drawRect(Brush.verticalGradient(listOf(Color(0xFF2698B8), Color(0xFF0F5F86)), startY = waterRect.top, endY = waterRect.bottom), waterRect.topLeft, waterRect.size)
-        // качающиеся волны
-        for (j in 0 until 6) {
-            val yy = 430f + j * 50f
+        for (j in 0 until 5) {
+            val yy = 440f + j * 55f
             val path = Path()
             var first = true
-            var xx = 430f
-            while (xx <= 1020f) {
-                val yv = yy + 9f * kotlin.math.sin(TAU * ((xx - 430f) / 150f + (if (j % 2 == 0) 6 else -6) * t + j * 0.2f))
-                if (first) { path.moveTo(xx * sx, yv * sy); first = false } else path.lineTo(xx * sx, yv * sy)
+            var xx = 420f
+            while (xx <= 1100f) {
+                val yv = yy + 9f * kotlin.math.sin(TAU * ((xx - 420f) / 150f + (if (j % 2 == 0) 6 else -6) * t + j * 0.2f))
+                val o = P(xx, yv)
+                if (first) { path.moveTo(o.x, o.y); first = false } else path.lineTo(o.x, o.y)
                 xx += 12f
             }
             drawPath(path, Color.White.copy(alpha = 0.22f), style = Stroke(px(2.2f), cap = StrokeCap.Round))
@@ -462,32 +449,28 @@ private fun DrawScope.retroPool(t: Float) {
     }
 
     // фламинго качается на воде
-    val bob = 7f * ph(t, 6) * sy
+    val bob = 7f * ph(t, 6) * s
     val tilt = 2.5f * ph(t, 6, 0.2f)
-    oval(Color(0xFFE24E9E).copy(alpha = 0.22f), 800f, 590f - 3f * ph(t, 6), 125f, 26f)     // отражение
+    oval(Color(0xFF8A2A6A).copy(alpha = 0.25f), 800f, 582f - 3f * ph(t, 6), 125f, 24f)     // отражение
     translate(0f, bob) {
         rotate(tilt, P(800f, 520f)) {
-            // крыло и хвост
-            poly(Color(0xFFF28CC3), P(870f, 470f), P(930f, 500f), P(880f, 545f))
-            // шея и голова
+            poly(Color(0xFFF28CC3), P(870f, 468f), P(935f, 498f), P(885f, 548f))                // крыло
             val neck = Path().apply {
-                moveTo(705f * sx, 480f * sy)
-                cubicTo(655f * sx, 440f * sy, 745f * sx, 420f * sy, 705f * sx, 360f * sy)
+                moveTo(P(712f, 490f).x, P(712f, 490f).y)
+                cubicTo(P(662f, 455f).x, P(662f, 455f).y, P(745f, 418f).x, P(745f, 418f).y, P(708f, 362f).x, P(708f, 362f).y)
             }
-            drawPath(neck, Color(0xFFB63A82), style = Stroke(46f * sx, cap = StrokeCap.Round))
-            drawPath(neck, Color(0xFFE5509F), style = Stroke(38f * sx, cap = StrokeCap.Round))
-            // тело-круг
-            oval(Color(0xFFB63A82), 800f, 532f, 135f, 62f)
-            oval(Color(0xFFE5509F), 800f, 516f, 135f, 62f)
-            oval(Color(0xFFF58DC4).copy(alpha = 0.55f), 775f, 495f, 70f, 14f)               // блик
-            oval(Color(0xFF8A2A6A), 795f, 506f, 58f, 22f)                                    // дырка круга
-            oval(Color(0xFFB63A82), 795f, 509f, 50f, 17f)
-            // голова, клюв, глаз
-            drawCircle(Color(0xFFE5509F), 42f * sx, P(708f, 350f))
-            poly(Color(0xFFD8D4F0), P(690f, 330f), P(650f, 352f), P(652f, 408f), P(682f, 372f))
-            poly(Color(0xFF1A1030), P(652f, 380f), P(652f, 408f), P(668f, 392f))
-            drawCircle(Color.White, 10f * sx, P(716f, 343f))
-            drawCircle(Color(0xFF1A1030), 5.5f * sx, P(718f, 344f))
+            drawPath(neck, Color(0xFFB63A82), style = Stroke(60f * s, cap = StrokeCap.Round))
+            drawPath(neck, Color(0xFFE5509F), style = Stroke(50f * s, cap = StrokeCap.Round))
+            oval(Color(0xFFB63A82), 800f, 534f, 135f, 62f)                                     // тело-круг
+            oval(Color(0xFFE5509F), 800f, 518f, 135f, 62f)
+            oval(Color(0xFFF58DC4).copy(alpha = 0.55f), 770f, 496f, 70f, 14f)
+            oval(Color(0xFF8A2A6A), 797f, 508f, 58f, 22f)
+            oval(Color(0xFFB63A82), 797f, 511f, 50f, 17f)
+            drawCircle(Color(0xFFE5509F), 46f * s, P(712f, 350f))                              // голова
+            poly(Color(0xFFD8D4F0), P(694f, 326f), P(648f, 350f), P(652f, 410f), P(686f, 372f))   // клюв
+            poly(Color(0xFF1A1030), P(652f, 380f), P(652f, 410f), P(670f, 392f))
+            drawCircle(Color.White, 10f * s, P(722f, 342f))
+            drawCircle(Color(0xFF1A1030), 5.5f * s, P(724f, 343f))
         }
     }
 }
