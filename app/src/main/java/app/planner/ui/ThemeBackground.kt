@@ -1,16 +1,12 @@
 package app.planner.ui
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.State
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -53,14 +49,20 @@ private fun makeStars(n: Int, seed: Int, ks: IntArray): List<Star> {
 
 @Composable
 fun ThemeBackground(theme: AppTheme, animate: Boolean, modifier: Modifier = Modifier) {
-    val tState: State<Float> = if (animate) {
-        val inf = rememberInfiniteTransition(label = "bg")
-        inf.animateFloat(0f, 1f, infiniteRepeatable(tween(PERIOD_MS, easing = LinearEasing)), label = "t")
-    } else remember { mutableStateOf(0f) }
+    // Время считаем сами по кадрам, а не через системные анимации Compose: у них масштаб скорости зависит от
+    // настроек телефона (в режиме энергосбережения он бывает 0), и после выключения режима они могли не оживать.
+    val tState = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(animate) {
+        if (!animate) { tState.floatValue = 0f; return@LaunchedEffect }
+        val start = withFrameNanos { it }
+        while (true) {
+            withFrameNanos { now -> tState.floatValue = ((now - start) / 1_000_000L % PERIOD_MS).toFloat() / PERIOD_MS }
+        }
+    }
     val dreamStars = remember { makeStars(70, 11, intArrayOf(3, 4, 5, 6)) }
     val skyStars = remember { makeStars(120, 23, intArrayOf(2, 4, 6)) }
     Canvas(modifier.fillMaxSize()) {
-        val t = tState.value   // читаем тут, чтобы перерисовывался только фон
+        val t = tState.floatValue   // читаем тут, чтобы перерисовывался только фон
         when (theme) {
             AppTheme.FRUTIGER -> frutiger(t)
             AppTheme.CYAN_ORANGE -> cyanOrange(t)
