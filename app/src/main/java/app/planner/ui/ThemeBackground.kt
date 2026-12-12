@@ -397,11 +397,11 @@ private fun DrawScope.retroPool(t: Float) {
         poly(chairDark, P(ax + 60f, ay + 134f), P(ax + 145f, ay + 122f), P(ax + 145f, ay + 136f), P(ax + 60f, ay + 148f))
         poly(chairDark, bD, bC, sE, sF)
         poly(chairDark, P(ax + 182f, ay + 170f), P(ax + 265f, ay + 157f), P(ax + 265f, ay + 171f), P(ax + 182f, ay + 184f))
-        // ножки
-        drawLine(chairDark, P(ax + 80f, ay + 148f), P(ax + 82f, ay + 205f), 6f * s)
-        drawLine(chairDark, P(ax + 250f, ay + 172f), P(ax + 252f, ay + 208f), 6f * s)
-        drawLine(chairDark, P(ax + 150f, ay + 136f), P(ax + 152f, ay + 196f), 6f * s)   // дальние ножки
-        drawLine(chairDark, P(ax + 266f, ay + 171f), P(ax + 268f, ay + 210f), 6f * s)
+        // ножки: по одной под каждым из четырёх углов сиденья (левый, дальний, правый, ближний к нам)
+        drawLine(chairDark, P(ax + 62f, ay + 146f), P(ax + 64f, ay + 200f), 6f * s)
+        drawLine(chairDark, P(ax + 147f, ay + 134f), P(ax + 149f, ay + 188f), 6f * s)
+        drawLine(chairDark, P(ax + 265f, ay + 171f), P(ax + 267f, ay + 215f), 6f * s)
+        drawLine(chairDark, P(ax + 184f, ay + 184f), P(ax + 186f, ay + 228f), 6f * s)
         // верх: спинка и сиденье, на спинке перекладины
         poly(chair, bA, bB, bC, bD)
         poly(chair, bD, bC, sE, sF)
@@ -456,8 +456,8 @@ private fun DrawScope.retroPool(t: Float) {
     val tilt = 2.5f * ph(t, 6, 0.2f)
     translate(0f, bob) {
         rotate(tilt, P(800f, 520f)) {
-          // фламинго увеличен в 1,5 раза вместе со всеми частями
-          scale(1.5f, P(780f, 540f)) {
+          // фламинго увеличен примерно на половину площади (в 1,22 раза по размеру) вместе со всеми частями
+          scale(1.22f, P(780f, 540f)) {
             oval(Color(0xFF8A2A6A).copy(alpha = 0.25f), 800f, 582f - 3f * ph(t, 6), 125f, 24f)   // отражение
             // дальнее крыло: ниже всех слоёв фламинго
             val farWing = Path().apply {
@@ -474,16 +474,16 @@ private fun DrawScope.retroPool(t: Float) {
             oval(Color(0xFFB63A82), 797f, 511f, 50f, 17f)
             // шея лежит выше круга
             val neck = Path().apply {
-                moveTo(P(712f, 490f).x, P(712f, 490f).y)
-                cubicTo(P(662f, 455f).x, P(662f, 455f).y, P(745f, 418f).x, P(745f, 418f).y, P(708f, 362f).x, P(708f, 362f).y)
+                moveTo(P(682f, 490f).x, P(682f, 490f).y)
+                cubicTo(P(632f, 455f).x, P(632f, 455f).y, P(715f, 418f).x, P(715f, 418f).y, P(678f, 362f).x, P(678f, 362f).y)
             }
-            drawPath(neck, Color(0xFFB63A82), style = Stroke(60f * s, cap = StrokeCap.Round))
-            drawPath(neck, Color(0xFFE5509F), style = Stroke(50f * s, cap = StrokeCap.Round))
-            drawCircle(Color(0xFFE5509F), 46f * s, P(712f, 350f))                              // голова
-            poly(Color(0xFFD8D4F0), P(694f, 326f), P(648f, 350f), P(652f, 410f), P(686f, 372f))   // клюв
-            poly(Color(0xFF1A1030), P(652f, 380f), P(652f, 410f), P(670f, 392f))
-            drawCircle(Color.White, 17f * s, P(724f, 340f))                                    // глаз побольше
-            drawCircle(Color(0xFF1A1030), 9f * s, P(727f, 342f))
+            drawPath(neck, Color(0xFFB63A82), style = Stroke(36f * s, cap = StrokeCap.Round))
+            drawPath(neck, Color(0xFFE5509F), style = Stroke(29f * s, cap = StrokeCap.Round))
+            drawCircle(Color(0xFFE5509F), 34f * s, P(680f, 350f))                              // голова поменьше
+            poly(Color(0xFFD8D4F0), P(666f, 334f), P(634f, 352f), P(637f, 398f), P(660f, 372f))   // клюв
+            poly(Color(0xFF1A1030), P(637f, 376f), P(637f, 398f), P(650f, 386f))
+            drawCircle(Color.White, 13f * s, P(690f, 343f))                                    // глаз
+            drawCircle(Color(0xFF1A1030), 7f * s, P(692f, 345f))
             // ближнее крыло: выше круга и шеи
             val nearWing = Path().apply {
                 moveTo(P(735f, 548f).x, P(735f, 548f).y)
